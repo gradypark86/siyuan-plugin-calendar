@@ -3,9 +3,8 @@
     class="b3-select"
     v-model="weekNumRule"
     :disabled="weekStart !== 1"
-    style="width: 120px;"
-    :title="i18n.value?.weekNumRule?.title || 'Week number rule'"
-    :aria-label="i18n.value?.weekNumRule?.title || 'Week number rule'"
+    :title="i18n?.weekNumRule?.title || 'Week number rule'"
+    :aria-label="i18n?.weekNumRule?.title || 'Week number rule'"
   >
     <option value="calendar">{{ weekNumRuleText.calendar }}</option>
     <option value="iso">{{ weekNumRuleText.iso }}</option>

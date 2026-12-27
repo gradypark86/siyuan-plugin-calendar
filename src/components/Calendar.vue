@@ -1,94 +1,124 @@
 <template>
   <div class="siyuan-calendar">
-    <!-- 确认对话框 -->
     <ConfirmDialog ref="confirmDialogRef" />
 
-    <!-- 导航栏 -->
-    <div class="calendar-nav">
-      <div class="nav-center">
-        <button @click="prevMonth" class="nav-btn" :title="isChineseLocale ? '上个月' : 'Previous month'">&lt;</button>
-        <div class="month-title" ref="monthPickerRef">
-          <span class="month-title-part year-part" @click.stop="toggleYearPicker">
-            {{ displayedMonth.format('YYYY') }}
-            <div v-if="showYearPicker" class="picker-dropdown year-dropdown">
-              <div class="year-grid">
-                <div class="year-item year-nav" @click.stop="yearGridPrev">«</div>
-                <div v-for="y in yearGridYears" :key="y" class="year-item" :class="{ 'current-year': y === displayedMonth.year() }" @click.stop="selectYear(y)">{{ y }}</div>
-                <div class="year-item year-nav" @click.stop="yearGridNext">»</div>
-              </div>
-            </div>
-          </span>
-          <span class="month-title-sep">-</span>
-          <span class="month-title-part month-part" @click.stop="toggleMonthPicker">
-            {{ displayedMonth.format('MM') }}
-            <div v-if="showMonthPicker" class="picker-dropdown month-dropdown">
-              <div class="month-grid">
-                <div v-for="(m, idx) in months" :key="m" class="month-item" @click.stop="selectMonth(idx)">{{ m }}</div>
-              </div>
-            </div>
-          </span>
+    <div ref="calendarRef" class="calendar-view" @keydown.esc="dismissPicker" @focusout="onFocusOut">
+      <div class="calendar-nav">
+        <div class="period-title" aria-live="polite">
+          <button
+            ref="yearButton"
+            type="button"
+            :title="labels.year"
+            :aria-expanded="picker === 'year'"
+            @click="togglePicker('year')"
+          >{{ displayedMonth.format('YYYY') }}<span v-if="isChineseLocale">年</span></button>
+          <button
+            ref="monthButton"
+            type="button"
+            :title="labels.month"
+            :aria-expanded="picker === 'month'"
+            @click="togglePicker('month')"
+          >{{ months[displayedMonth.month()] }}</button>
         </div>
-        <button @click="nextMonth" class="nav-btn" :title="isChineseLocale ? '下个月' : 'Next month'">&gt;</button>
+        <div class="nav-actions" @click="picker = null">
+          <button type="button" :title="labels.previous" :aria-label="labels.previous" @click="prevMonth">
+            <svg aria-hidden="true"><use href="#iconLeft" /></svg>
+          </button>
+          <button type="button" class="today-btn" :title="today" @click="clickToday">{{ labels.today }}</button>
+          <button type="button" :title="labels.next" :aria-label="labels.next" @click="nextMonth">
+            <svg aria-hidden="true"><use href="#iconRight" /></svg>
+          </button>
+          <button
+            type="button"
+            class="refresh-btn"
+            :title="labels.refresh"
+            :aria-label="labels.refresh"
+            :aria-busy="refreshing"
+            :disabled="refreshing"
+            @click="refreshExistDates"
+          >
+            <svg aria-hidden="true"><use href="#iconRefresh" /></svg>
+          </button>
+        </div>
       </div>
-      <div class="nav-right">
-        <button @click="clickToday" class="today-btn">{{ todayLabel }}</button>
-        <button @click="refreshExistDates" class="refresh-btn" :title="refreshTitle">⟳</button>
+
+      <div class="calendar-body">
+        <div v-if="picker === 'year'" class="picker-grid" role="group" :aria-label="labels.year">
+          <button type="button" :aria-label="String(yearGridCenter - 7)" @click="yearGridCenter -= 7">
+            <svg aria-hidden="true"><use href="#iconLeft" /></svg>
+          </button>
+          <button
+            v-for="year in yearGridYears" :key="year"
+            type="button"
+            :aria-pressed="year === displayedMonth.year()"
+            @click="selectPeriod(displayedMonth.year(year))"
+          >{{ year }}</button>
+          <button type="button" :aria-label="String(yearGridCenter + 7)" @click="yearGridCenter += 7">
+            <svg aria-hidden="true"><use href="#iconRight" /></svg>
+          </button>
+        </div>
+        <div v-else-if="picker === 'month'" class="picker-grid month-grid" role="group" :aria-label="labels.month">
+          <button
+            v-for="(month, index) in months" :key="index"
+            type="button"
+            :aria-pressed="index === displayedMonth.month()"
+            @click="selectPeriod(displayedMonth.month(index))"
+          >{{ month }}</button>
+        </div>
+
+        <table ref="tableRef" class="calendar-table" :class="{ 'picker-open': picker }">
+          <thead>
+            <tr>
+              <th v-if="showWeekNum" scope="col" class="week-column" :aria-label="labels.week">
+                {{ isChineseLocale ? '周' : 'W' }}
+              </th>
+              <th
+                v-for="day in dayNames" :key="day.long"
+                scope="col"
+                :title="day.long"
+                :aria-label="day.long"
+                :class="{ 'weekend-header': day.weekend }"
+              >{{ day.short }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="week in monthWeeks" :key="week.days[0].key">
+              <th v-if="showWeekNum" scope="row" class="week-column">
+                <button
+                  v-if="weeklyEnabled"
+                  type="button"
+                  class="date-button"
+                  :class="{ 'has-note': existWeeklyNotesMap.has(getWeekKey(week)) }"
+                  :aria-label="labels.week + ' ' + week.weekNum"
+                  :title="week.days[0].key + ' – ' + week.days[6].key"
+                  @click="openWeeklyNote(week)"
+                >{{ week.weekNum }}</button>
+                <span v-else>{{ week.weekNum }}</span>
+              </th>
+              <td v-for="{ date, key } in week.days" :key="key">
+                <button
+                  type="button"
+                  class="date-button"
+                  :class="getDayClasses(date, key)"
+                  :aria-label="key"
+                  :aria-current="key === today ? 'date' : undefined"
+                  :aria-pressed="key === selectedDate"
+                  :tabindex="key === tabDate ? 0 : -1"
+                  @focus="focusedDate = key"
+                  @keydown="moveDayFocus($event, date)"
+                  @click="openDailyNote(date)"
+                >{{ date.date() }}</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
-
-    <!-- 日历表格 -->
-    <table class="calendar-table">
-      <thead>
-        <tr>
-          <th v-if="showWeekNum" class="week-header">{{ isChineseLocale ? '周' : 'W' }}</th>
-          <th v-for="(dayName, index) in dayNames"
-              :key="dayName"
-              :class="{ 'weekend-header': isWeekendColumn(index) }">
-            {{ dayName }}
-          </th>
-        </tr>
-      </thead>
-
-      <!-- 表体 - 按周组织 -->
-      <tbody>
-        <tr v-for="week in monthWeeks" :key="`week-${week.weekNum}`" class="week-row">
-          <!-- 周号列 -->
-          <td v-if="showWeekNum" class="week-cell">
-            <div class="week-content">
-              <template v-if="weeklyEnabled">
-                <button class="week-num-btn" @click.stop="openWeeklyNote(week)">{{ week.weekNum }}</button>
-              </template>
-              <template v-else>
-                <div class="week-num">{{ week.weekNum }}</div>
-              </template>
-              <div class="week-marker" v-if="existWeeklyNotesMap.has(getWeekKey(week))">•</div>
-              <div class="week-marker week-marker-empty" v-else></div>
-            </div>
-          </td>
-
-          <!-- 日期单元格 -->
-          <td v-for="date in week.days"
-              :key="date.format('YYYY-MM-DD')"
-              :class="getDayClasses(date)"
-              class="day-cell">
-            <div class="day-content"
-                 @click.stop="openDailyNote(date)">
-              <!-- 日期数字 -->
-              <div class="day-number">{{ date.date() }}</div>
-
-              <!-- 存在标记 -->
-              <div class="day-marker" v-if="existDailyNotesMap.has(date.format('YYYY-MM-DD'))">•</div>
-              <div class="day-marker day-marker-empty" v-else></div>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </table>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, shallowRef, computed, watch, toRefs, onMounted, onBeforeUnmount } from 'vue';
+import { ref, shallowRef, computed, nextTick, watch, toRefs, onMounted, onBeforeUnmount } from 'vue';
 import dayjs, { type Dayjs } from 'dayjs';
 import { showMessage, type IWebSocketData } from 'siyuan';
 import { openDoc } from '@/api/daily-note';
@@ -116,7 +146,7 @@ defineOptions({ name: 'CalendarPanel' });
 
 interface CalendarWeek {
   weekNum: number;
-  days: Dayjs[];
+  days: { date: Dayjs; key: string }[];
 }
 
 const { locale, localeType } = useLocale();
@@ -152,78 +182,66 @@ function updateToday() {
   rolloverTimer = setTimeout(updateToday, Math.max(1000, nextRollover.valueOf() - now.getTime()));
 }
 
-// 年月选择器状态
-const monthPickerRef = ref<HTMLElement | null>(null);
-const showYearPicker = ref(false);
-const showMonthPicker = ref(false);
-
-const months = computed(() => {
-  // 显示 01..12
-  const arr: string[] = [];
-  for (let i = 1; i <= 12; i++) arr.push(i.toString().padStart(2, '0'));
-  return arr;
-});
-
-const isChineseLocale = computed(() => {
-  const lang = String(localeType.value || '').replace('-', '_').toLowerCase();
-  return lang.startsWith('zh');
-});
-
-// 年份网格（3x3 中间为当前年，首尾为翻页按钮）
+// Keep the picker in the calendar's footprint even in a narrow dock.
+const calendarRef = ref<HTMLElement>();
+const tableRef = ref<HTMLTableElement>();
+const yearButton = ref<HTMLButtonElement>();
+const monthButton = ref<HTMLButtonElement>();
+const picker = ref<'year' | 'month' | null>(null);
 const yearGridCenter = ref(displayedMonth.value.year());
+const yearGridYears = computed(() =>
+  Array.from({ length: 7 }, (_, index) => yearGridCenter.value + index - 3)
+);
 
-watch(showYearPicker, (v) => {
-  if (v) {
-    yearGridCenter.value = displayedMonth.value.year();
-  }
+async function togglePicker(kind: 'year' | 'month') {
+  yearGridCenter.value = displayedMonth.value.year();
+  picker.value = picker.value === kind ? null : kind;
+  await nextTick();
+  calendarRef.value?.querySelector<HTMLButtonElement>('.picker-grid [aria-pressed="true"]')?.focus();
+}
+
+function dismissPicker(event?: KeyboardEvent) {
+  if (!picker.value) return;
+  event?.preventDefault();
+  event?.stopPropagation();
+  const trigger = picker.value === 'year' ? yearButton : monthButton;
+  picker.value = null;
+  trigger.value?.focus({ preventScroll: true });
+}
+
+function selectPeriod(date: Dayjs) {
+  changeMonth(date);
+  dismissPicker();
+}
+
+function onDocumentClick(event: MouseEvent) {
+  if (picker.value && !calendarRef.value?.contains(event.target as Node)) picker.value = null;
+}
+
+function onFocusOut(event: FocusEvent) {
+  if (event.relatedTarget && !calendarRef.value?.contains(event.relatedTarget as Node)) picker.value = null;
+}
+
+const focusedDate = ref<string | null>(null);
+const tabDate = computed(() => {
+  if (focusedDate.value) return focusedDate.value;
+  if (selectedDate.value) return selectedDate.value;
+  if (displayedMonth.value.isSame(today.value, 'month')) return today.value;
+  return displayedMonth.value.format('YYYY-MM-DD');
 });
 
-const yearGridYears = computed(() => {
-  const center = yearGridCenter.value;
-  const arr: number[] = [];
-  for (let offset = -3; offset <= 3; offset++) {
-    arr.push(center + offset);
-  }
-  return arr;
-});
+const daySteps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
-function yearGridPrev() {
-  // 翻到更早的一页（向前 7 年）
-  yearGridCenter.value -= 7;
-}
-
-function yearGridNext() {
-  // 翻到更晚的一页（向后 7 年）
-  yearGridCenter.value += 7;
-}
-
-function toggleYearPicker() {
-  showYearPicker.value = !showYearPicker.value;
-  if (showYearPicker.value) showMonthPicker.value = false;
-}
-
-function toggleMonthPicker() {
-  showMonthPicker.value = !showMonthPicker.value;
-  if (showMonthPicker.value) showYearPicker.value = false;
-}
-
-function selectYear(y: number) {
-  changeMonth(displayedMonth.value.year(y));
-  showYearPicker.value = false;
-}
-
-function selectMonth(idx: number) {
-  changeMonth(displayedMonth.value.month(idx));
-  showMonthPicker.value = false;
-}
-
-function onDocumentClick(e: MouseEvent) {
-  const target = e.target as Node;
-  if (!monthPickerRef.value) return;
-  if (!monthPickerRef.value.contains(target)) {
-    showYearPicker.value = false;
-    showMonthPicker.value = false;
-  }
+async function moveDayFocus(event: KeyboardEvent, date: Dayjs) {
+  const step = daySteps[event.key];
+  if (!step || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const next = date.add(step, 'day');
+  changeMonth(next);
+  focusedDate.value = next.format('YYYY-MM-DD');
+  await nextTick();
+  tableRef.value?.querySelector<HTMLButtonElement>('button[tabindex="0"]')?.focus();
 }
 
 function prevMonth() {
@@ -281,7 +299,7 @@ function removeDocsFromMaps(ids: string[]) {
 }
 
 function getWeekKey(week: CalendarWeek): string {
-  return getWeekIsoKey(week.days[3], weekStart.value);
+  return getWeekIsoKey(week.days[3].date, weekStart.value);
 }
 
 // ===== 计算属性 =====
@@ -295,75 +313,66 @@ const monthWeeks = computed(() => {
   const weeks: CalendarWeek[] = [];
   let start = startOfWeek(firstDay, weekStart.value);
   while (start.valueOf() <= lastDay.valueOf()) {
-    const days = Array.from({ length: 7 }, (_, offset) => start.add(offset, 'day'));
-    const weekNum = getWeekInfo(days[3], effectiveWeekRule.value, weekStart.value).week;
+    const days = Array.from({ length: 7 }, (_, offset) => {
+      const date = start.add(offset, 'day');
+      return { date, key: date.format('YYYY-MM-DD') };
+    });
+    const weekNum = getWeekInfo(days[3].date, effectiveWeekRule.value, weekStart.value).week;
     weeks.push({ weekNum, days });
     start = start.add(7, 'day');
   }
   return weeks;
 });
 
-/**
- * 日期列标题（星期一到星期日等）
- */
+const isChineseLocale = computed(() => localeType.value.toLowerCase().startsWith('zh'));
+const labels = computed(() => {
+  const calendar = locale.value.calendar;
+  const relative = new Intl.RelativeTimeFormat(locale.value.locale, { numeric: 'auto' });
+  return {
+    year: locale.value.datePicker?.placeholder.year || 'Select year',
+    month: locale.value.datePicker?.placeholder.month || 'Select month',
+    week: calendar?.view.week || 'Week',
+    today: window.siyuan?.languages?.today || calendar?.today || 'Today',
+    previous: relative.format(-1, 'month'),
+    next: relative.format(1, 'month'),
+    refresh: window.siyuan?.languages?.refresh || (isChineseLocale.value ? '刷新' : 'Refresh'),
+  };
+});
+
+const months = computed(() => {
+  const format = new Intl.DateTimeFormat(locale.value.locale, { calendar: 'gregory', month: 'short' });
+  return Array.from({ length: 12 }, (_, index) => format.format(new Date(2000, index, 1)));
+});
+
 const dayNames = computed(() => {
-  const startDay = weekStart.value;
-  // 中文短名（0=Sun .. 6=Sat）
-  const chineseDays = ['日', '一', '二', '三', '四', '五', '六'];
-  const dayNameArray = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-  const result: string[] = [];
-  for (let i = 0; i < 7; i++) {
-    const index = (startDay + i) % 7;
-    if (isChineseLocale.value) {
-      result.push(chineseDays[index]);
-    } else {
-      result.push(dayNameArray[index].toUpperCase());
-    }
-  }
-
-  return result;
-});
-
-const todayLabel = computed(() => {
-  if (isChineseLocale.value) return '今';
-  if (localeType && typeof localeType.value === 'string' && localeType.value.startsWith('en')) return 'TODAY';
-  return (locale && locale.value && locale.value.datePicker && locale.value.datePicker.today) || 'Today';
-});
-
-const refreshTitle = computed(() => {
-  if (isChineseLocale.value) return '刷新';
-  return 'Refresh';
+  const keys = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
+  const names = locale.value.calendar?.week;
+  return keys.map((_, index) => {
+    const key = keys[(weekStart.value + index) % 7];
+    return {
+      short: names?.short[key] || key.slice(0, 3),
+      long: names?.long[key] || key,
+      weekend: key === 'sunday' || key === 'saturday',
+    };
+  });
 });
 
 /**
  * 获取日期的 CSS 类
  */
-function getDayClasses(date: Dayjs) {
-  const dateStr = date.format('YYYY-MM-DD');
+function getDayClasses(date: Dayjs, dateStr = date.format('YYYY-MM-DD')) {
   const isOtherMonth = !date.isSame(displayedMonth.value, 'month');
   // "Today" follows day-rollover hour so pre-rollover hours still highlight yesterday.
   const isToday = dateStr === today.value;
-  const isWeekend = [0, 6].includes(date.day());
   const hasNote = existDailyNotesMap.value.has(dateStr);
   const isSelected = selectedDate.value === dateStr && !isOtherMonth;
 
   return {
     'other-month': isOtherMonth,
     'today': isToday,
-    'weekend': isWeekend,
     'has-note': hasNote,
     'selected': isSelected
   };
-}
-
-/**
- * 判断列是否是周末（周六/周日）
- */
-function isWeekendColumn(index: number): boolean {
-  const startDay = weekStart.value;
-  const dayOfWeek = (startDay + index) % 7;
-  return dayOfWeek === 0 || dayOfWeek === 6; // 0=Sunday, 6=Saturday
 }
 
 // A view changes when navigation changes the target. A refresh only replaces its data.
@@ -438,9 +447,16 @@ async function viewReady(view: number): Promise<boolean> {
   return false;
 }
 
-function refreshExistDates() {
-  showMessage(formatMsg('refreshing'), 1500);
-  return reloadNotes(true);
+const refreshing = ref(false);
+
+async function refreshExistDates() {
+  if (refreshing.value) return monthLoad;
+  refreshing.value = true;
+  try {
+    return await reloadNotes(true);
+  } finally {
+    refreshing.value = false;
+  }
 }
 
 // A → B → A should bring the first operation back to the foreground without
@@ -467,6 +483,7 @@ async function openDailyNote(date: Date | Dayjs) {
   const view = viewVersion;
   const selection = `${view}:daily:${dateStr}`;
   selectedDate.value = dateStr;
+  focusedDate.value = dateStr;
   if (!beginSelection(selection)) return;
   let errorKey = 'loadNotesFailed';
 
@@ -529,7 +546,7 @@ async function openWeeklyNote(week: CalendarWeek) {
   const view = viewVersion;
   const selection = `${view}:weekly:${weekKey}`;
   if (!beginSelection(selection)) return;
-  const target = week.days[3].toDate();
+  const target = week.days[3].date.toDate();
 
   try {
     if (!(await viewReady(view)) || selection !== noteSelection) return;
@@ -554,6 +571,7 @@ watch([notebook, displayedMonth, showWeeklyMarkers, weekStart, effectiveWeekRule
   ++viewVersion;
   confirmDialogRef.value?.cancel();
   selectedDate.value = null;
+  focusedDate.value = null;
   existDailyNotesMap.value.clear();
   existWeeklyNotesMap.value.clear();
   void reloadNotes();
@@ -613,509 +631,248 @@ onBeforeUnmount(() => {
 });
 </script>
 
-<style scoped lang="less">
-.siyuan-calendar {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 6px; /* reduce horizontal whitespace */
-  user-select: none;
+<style scoped>
+.calendar-view {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+  --calendar-accent: var(--b3-theme-primary);
+  --calendar-muted: var(--b3-theme-on-surface);
 }
 
-// 导航栏
-.calendar-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: nowrap;
-  margin-bottom: 8px;
-  padding: 2px 4px;
-  border-radius: 4px;
-  background-color: var(--b3-theme-surface);
-  gap: 8px;
-
-  .nav-btn {
-    padding: 2px 2px;
-    border: none;
-    background: var(--b3-theme-surface);
-    color: var(--b3-theme-on-surface);
-    border-radius: 2px;
-    cursor: pointer;
-    font-size: 12px;
-    min-width: 12px;
-    font-weight: 700;
-    transition: background-color 0.2s;
-
-    &:hover {
-      background: var(--b3-theme-surface-hover);
-    }
-
-    &:active {
-      opacity: 0.7;
-    }
-  }
-
-  .nav-center {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 auto;
-  }
-
-  .nav-right {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .month-title {
-    flex: 1;
-    min-width: 0; /* allow to shrink when space is tight */
-    text-align: center;
-    font-weight: 500;
-    font-size: 14px;
-    color: var(--b3-theme-on-surface);
-  }
-
-  .today-btn {
-    padding: 2px 2px;
-    border: 1px solid var(--b3-theme-primary);
-    background: var(--b3-theme-primary);
-    color: var(--b3-theme-on-primary);
-    border-radius: 2px;
-    cursor: pointer;
-    font-size: 12px;
-    min-width: 20px;
-    transition: opacity 0.2s;
-
-    &:hover {
-      opacity: 0.9;
-    }
-
-    &:active {
-      opacity: 0.8;
-    }
-  }
-
-  .refresh-btn {
-    padding: 2px 2px;
-    border: 1px solid var(--b3-border-color);
-    background: var(--b3-theme-surface);
-    color: var(--b3-theme-on-surface);
-    border-radius: 2px;
-    cursor: pointer;
-    font-size: 12px;
-    min-width: 20px;
-    transition: opacity 0.2s;
-    margin-left: 6px;
-
-    &:hover { opacity: 0.9; }
-    &:active { opacity: 0.8; }
+@supports (color: color-mix(in srgb, blue, black)) {
+  .calendar-view {
+    --calendar-accent: color-mix(in srgb, var(--b3-theme-primary) 74%, var(--b3-theme-on-background));
+    --calendar-muted: color-mix(in srgb, var(--b3-theme-on-surface) 78%, transparent);
   }
 }
 
-// 日历表格
-.calendar-table {
-  border-collapse: collapse;
-  width: 100%;
-  table-layout: fixed;
-  flex: 1;
-  border: none;
-  border-radius: 4px;
-  overflow: hidden;
-  position: relative;
-
-  thead {
-    /* Use same background as week header for consistency */
-    background-color: var(--b3-theme-surface);
-    border-bottom: 3px solid var(--b3-theme-primary);
-    position: relative;
-    z-index: 3;
-
-    th {
-      padding: 2px 4px;
-      text-align: center;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--b3-theme-on-surface);
-      text-transform: uppercase;
-      letter-spacing: 0.1px;
-      border: none;
-      height: 20px;
-      line-height: 20px;
-
-      &.weekend-header {
-        color: #e74c3c;
-        font-weight: bold;
-      }
-    }
-  }
-
-  tbody {
-    td {
-      padding: 0;
-      height: 42px;
-      min-height: 42px;
-      vertical-align: middle;
-      position: relative;
-      border: none;
-    }
-  }
-}
-
-// 周号列样式
-.week-header {
-  /* 与其他列等宽，移除固定宽度 */
-  background-color: var(--b3-theme-surface);
-  border-bottom: 3px solid var(--b3-theme-primary);
-  color: var(--b3-theme-primary);
-  text-align: center;
-  padding: 0;
-}
-
-.week-cell {
-  /* 与其他列等宽，使用右边框作为分割线 */
-  background-color: var(--b3-theme-surface);
-  position: relative;
-  display: flex;
-  align-items: center;
+.calendar-view button {
+  display: inline-flex;
   justify-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
   padding: 0;
+  border: 0;
+  border-radius: var(--b3-border-radius, 6px);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.calendar-view button:hover {
+  background: var(--b3-list-hover);
+  color: var(--b3-theme-on-background);
+}
+
+.calendar-view button:focus-visible {
+  outline: 2px solid var(--calendar-accent);
+  outline-offset: -2px;
+}
+
+.calendar-view svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+.calendar-nav,
+.period-title,
+.nav-actions {
+  display: flex;
+  align-items: center;
+}
+
+.calendar-nav {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.calendar-nav button {
+  min-height: 30px;
+  padding-inline: 5px;
+}
+
+.period-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.period-title button[aria-expanded="true"],
+.picker-grid button[aria-pressed="true"],
+.nav-actions .today-btn {
+  color: var(--calendar-accent);
+  background: var(--b3-theme-primary-lightest);
+}
+
+.nav-actions {
+  gap: 2px;
+  margin-left: auto;
+  color: var(--b3-theme-on-surface);
+}
+
+.nav-actions button {
+  min-width: 29px;
+}
+
+.nav-actions .today-btn {
+  padding-inline: 8px;
+  font-size: 13px;
   font-weight: 500;
-  font-size: 12px;
-  color: var(--b3-theme-primary);
-
 }
 
-.week-content {
+.nav-actions .today-btn:hover {
+  color: var(--b3-theme-on-primary);
+  background: var(--b3-theme-primary);
+}
+
+.refresh-btn[aria-busy="true"] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .refresh-btn[aria-busy="true"] svg {
+    animation: spin 0.85s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.calendar-body {
   position: relative;
-  width: 100%;
-  height: 100%;
 }
 
-/* 周号悬停效果：字体加粗 */
-.week-cell:hover .week-num,
-.week-cell:hover .week-num-btn {
-  font-weight: 800 !important;
-}
-
-/* 周号悬停覆盖层（与日期区悬停效果一致） */
-.week-cell::after {
-  content: '';
+.picker-grid {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: var(--b3-theme-primary);
-  opacity: 0;
-  transition: opacity 0.16s ease;
-  z-index: 0;
-}
-.week-cell:hover::after {
-  opacity: 0.08;
-}
-.week-cell > * {
-  position: relative;
-  z-index: 1;
-}
-
-/* 使用表格内侧边框作为周列与日期列之间的分隔线 */
-.calendar-table thead tr > .week-header + th,
-.calendar-table tbody tr > .week-cell + td {
-  border-left: 2px solid var(--b3-theme-primary) !important;
-}
-
-.calendar-table td, .calendar-table th {
-  padding-left: 6px; /* ensure border visible and not overlapped */
-}
-
-.week-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--b3-theme-primary);
-  font-weight: 600;
-  min-width: 22px;
-  height: 22px;
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-}
-
-.week-num-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 22px;
-  background: transparent;
-  border: none;
-  color: var(--b3-theme-primary);
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0;
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-}
-
-.week-marker {
-  font-size: 14px;
-  color: var(--b3-theme-accent);
-  line-height: 1;
-  height: 14px;
-  width: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 0px;
-}
-
-.week-marker-empty {
-  visibility: hidden;
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 0px;
-}
-
-/* 竖直分割线（可见性更好，非表格边框） */
-/* 移除绝对定位分割线，改用周号列右边框展示分割 */
-
-// 周行悬停效果
-.week-row {
-  &:hover .day-content {
-    background-color: var(--b3-theme-surface-hover);
-  }
-}
-
-// 日期单元格
-.day-cell {
-  background-color: var(--b3-theme-surface);
-  transition: background-color 0.2s;
-  cursor: pointer;
-
-  &.other-month {
-    opacity: 0.6;
-    background-color: var(--b3-theme-background);
-  }
-
-  &.weekend {
-    background-color: rgba(255, 0, 0, 0.05);
-  }
-
-  &.today {
-    .day-number {
-      border: 2px solid var(--b3-theme-primary);
-      border-radius: 3px;
-      color: var(--b3-theme-primary);
-      font-weight: bold;
-      background-color: rgba(51, 97, 255, 0.05);
-    }
-  }
-
-  &.selected {
-    .day-number {
-      border: 2px solid #2dc8a0;
-      border-radius: 3px;
-      color: #2dc8a0;
-      font-weight: bold;
-      background-color: rgba(45, 200, 160, 0.1);
-    }
-  }
-
-  &.has-note {
-    .day-marker {
-      color: var(--b3-theme-accent);
-    }
-  }
-}
-
-// 日期内容
-.day-content {
-  position: relative;
-  padding: 4px 4px;
-  height: 100%;
-  cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.16s ease;
-  border-radius: 6px;
-  box-sizing: border-box; /* include padding in height calculation so overlay matches cell */
-  overflow: hidden; /* prevent overlay from overflowing the cell */
-
-  /* 覆盖层：在原背景上添加半透明主色覆盖，不影响子元素文字 */
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background: var(--b3-theme-primary);
-    opacity: 0; /* 默认不显示 */
-    transition: opacity 0.16s ease;
-    z-index: 0;
-  }
-
-  /* 悬停时显示覆盖层并加粗文字；不再提升或产生阴影 */
-  &:hover::after {
-    opacity: 0.08; /* 半透明覆盖强度：可根据需要微调 */
-  }
-
-  /* 让内部文本与标记置于覆盖层之上 */
-  > * {
-    position: relative;
-    z-index: 1;
-  }
-
-  /* 悬停时加粗日期数字 */
-  &:hover .day-number {
-    font-weight: 700;
-  }
-}
-
-// 日期数字
-.day-number {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--b3-theme-on-surface);
-  transition: all 0.2s;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  height: 24px;
-  box-sizing: border-box;
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-}
-
-// 存在标记（小点）
-.day-marker {
-  font-size: 14px;
-  color: var(--b3-theme-accent);
-  line-height: 1;
-  height: 14px;
-  width: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 0px;
-}
-
-// 空标记（用于占位）
-.day-marker-empty {
-  visibility: hidden;
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 0px;
-}
-
-/* 年月选择下拉样式 */
-.picker-dropdown {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-top: 4px;
-  background: var(--b3-theme-surface);
-  border: 1px solid var(--b3-border-color);
-  border-radius: 4px;
-  z-index: 20;
-  max-height: 300px;
-  overflow: auto;
-  box-shadow: 0 6px 12px rgba(0,0,0,0.12);
-}
-
-.month-title {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 6px;
+  padding: 8px 2px;
+  border-top: 1px solid var(--b3-border-color);
 }
-.month-title-part {
-  position: relative; /* 定位基准 */
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 3px;
+
+.month-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.picker-grid button {
+  overflow-wrap: anywhere;
+}
+
+.picker-open {
+  visibility: hidden;
+}
+
+.calendar-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 14px;
+  color: var(--b3-theme-on-background);
+  text-align: center;
+}
+
+.calendar-table th,
+.calendar-table td {
+  padding: 0;
+  border: 0;
+  font-weight: 400;
+  vertical-align: middle;
+  text-align: center;
+}
+
+.calendar-table thead th {
+  height: 30px;
+  color: var(--b3-theme-on-surface);
+  font-size: 12px;
+  border-bottom: 1px solid var(--b3-border-color);
+  overflow: hidden;
   white-space: nowrap;
 }
-.month-title-part:hover { background: var(--b3-theme-surface-hover); }
-.month-title-sep { color: var(--b3-theme-on-surface); }
 
-/* 年份和月份样式：加粗，年份使用主题主色 */
-.month-title-part.year-part {
-  font-weight: 700;
-  color: var(--b3-theme-primary);
-}
-.month-title-part.month-part {
-  font-weight: 700;
+.calendar-table thead .weekend-header {
+  color: var(--calendar-accent);
 }
 
-/* 年份选择 3x3 网格样式 */
-.year-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  padding: 6px;
-}
-.year-item {
-  padding: 6px 8px;
-  text-align: center;
-  cursor: pointer;
-  border-radius: 4px;
+.calendar-table .week-column {
+  width: 11%;
+  border-right: 1px solid var(--b3-border-color);
+  font-size: 12px;
   color: var(--b3-theme-on-surface);
-  background: transparent;
+}
+
+.calendar-table tbody tr {
+  height: 40px;
+  height: clamp(34px, 14.5cqi, 44px);
+}
+
+.calendar-table .date-button {
+  position: relative;
+  width: min(100% - 2px, 38px);
+  height: 36px;
+  height: clamp(32px, 13cqi, 38px);
+  vertical-align: middle;
+  border-radius: 10px;
+}
+
+.week-column .date-button {
+  font-weight: 500;
+  color: var(--calendar-accent);
+}
+
+.date-button.other-month {
+  color: var(--calendar-muted);
+}
+
+.date-button.has-note::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--calendar-accent);
+}
+
+.date-button.selected {
+  color: var(--b3-theme-on-background);
+  background: var(--b3-theme-primary-lightest);
+  box-shadow: inset 0 0 0 1px var(--calendar-accent);
+}
+
+.calendar-table .date-button.today {
+  background: var(--b3-theme-primary);
+  color: var(--b3-theme-on-primary);
   font-weight: 600;
 }
-.year-item:hover {
-  background: var(--b3-theme-surface-hover);
-}
-.year-item.current-year {
-  color: var(--b3-theme-primary);
-  background: rgba(45, 97, 255, 0.06);
-  box-shadow: none;
-}
-.year-item.year-nav {
-  font-weight: 700;
-  color: var(--b3-theme-on-surface);
+
+.date-button.today.has-note::after {
+  background: currentColor;
 }
 
-/* 月份选择 4x3 网格样式 */
-.month-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  padding: 6px;
+.date-button.today.selected,
+.date-button.today:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -3px;
 }
-.month-item {
-  padding: 6px 8px;
-  text-align: center;
-  cursor: pointer;
-  border-radius: 4px;
-  color: var(--b3-theme-on-surface);
-  background: transparent;
-  font-weight: 600;
-}
-.month-item:hover {
-  background: var(--b3-theme-surface-hover);
-}
-</style>
 
-<!-- 仅调整日历面板内的 Arco Tabs 内容顶部间距 -->
-<style>
-  .calendar-panel-root .arco-tabs-content {
-    padding-top: 6px !important;
-  }
+@container (max-width: 255px) {
+  .period-title { font-size: 14px; }
+  .calendar-nav button { min-width: 24px; padding-inline: 3px; }
+  .nav-actions { gap: 0; }
+  .calendar-table { font-size: 13px; }
+  .calendar-table thead th { font-size: 11px; }
+  .month-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (pointer: coarse) {
+  .calendar-nav button { min-height: 36px; min-width: 34px; }
+}
 </style>

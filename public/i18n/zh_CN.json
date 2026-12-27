@@ -23,7 +23,7 @@
     "periodicPathAutoDisabled": "检测到以下存放路径为空，已自动关闭对应开关：{items}"
   },
   "position": {
-    "title": "按钮入口位置",
+    "title": "日历入口",
     "topLeft": "顶栏左",
     "topRight": "顶栏右",
     "dock": "边栏"
@@ -38,7 +38,7 @@
   },
   "weekNumRule": {
     "title": "周号规则",
-    "hint": "日历周：含 1 月 1 日的周为第 1 周。ISO 8601：以周一为一周开始、含第一个周四的周为第 1 周，仅当「一周开始于周一」时生效。带文档属性的周记不受规则切换影响；若历史周记尚未补写属性，建议修改设置前先点击「一键补写」。",
+    "hint": "日历周以 1 月 1 日所在周为第 1 周。ISO 8601 以当年第一个周四所在周为第 1 周，仅在每周从周一开始时可选。已有文档属性的周记可直接切换规则。若有旧周记缺少属性，请先点击「一键补写」。",
     "calendar": "日历周",
     "iso": "ISO 8601"
   },
@@ -62,41 +62,41 @@
   },
   "dayRolloverHour": {
     "title": "新一天开始于",
-    "hint": "在该时刻之前，「今天」仍按前一天处理。例如设为 02:30 时，凌晨 2:30 前点击「今」会打开/创建前一天的日记。时 0–23，分 0–59。",
+    "hint": "例如设为 02:30，凌晨 2:30 前点击「今天」会打开或创建前一天的日记。小时可填 00–23，分钟可填 00–59。",
     "hourLabel": "时",
     "minuteLabel": "分"
   },
   "confirmCreateDailyNote": {
     "title": "创建日记前确认",
-    "hint": "开启后，点击尚无日记的日期会先弹出确认框；关闭后直接创建。"
+    "hint": "点击尚无日记的日期时先询问是否创建。关闭后会直接创建日记。"
   },
   "weekly": {
-    "enable": "周记开关",
+    "enable": "周记",
     "pathLabel": "周记存放路径",
     "templateLabel": "周记模板路径",
-    "pathHint": "可使用日期格式模板变量，例如 /Daily Notes/{{now | date \"2006/01\"}}/{{now | date \"2006\"}}-W{{weekly}}，{{weekly}} 为周号。",
-    "templateHint": "例如 weekly-template.md，需要将该文件放置于工作空间/data/templates/ 下。留空则不渲染模板。",
+    "pathHint": "例如 /Daily Notes/{{now | date \"2006/01\"}}/{{now | date \"2006\"}}-W{{weekly}}，{{weekly}} 为周号。",
+    "templateHint": "填写相对于工作空间 data/templates/ 的路径，例如 weekly-template.md。留空则跳过模板。",
     "pathRequired": "周记存放路径不能为空"
   },
   "autoCreateWeekly": {
     "title": "自动创建周记",
-    "hint": "新建日记时，若当周周记不存在，则自动创建当前周的周记。",
-    "forcedHint": "由于周记存放路径包含日记存放路径，系统将强制确保周记及其模板被创建。"
+    "hint": "新建日记时，如果当周还没有周记，就一并创建。",
+    "forcedHint": "日记与周记路径重叠，系统会自动创建周记并应用模板。此项已锁定。"
   },
   "monthly": {
-    "enable": "月记开关",
+    "enable": "月记",
     "pathLabel": "月记存放路径",
     "templateLabel": "月记模板路径",
-    "pathHint": "可使用日期格式模板变量，例如 /Daily Notes/{{now | date \"2006/01\"}}。",
-    "templateHint": "例如 monthly-template.md，需要将该文件放置于工作空间/data/templates/ 下。留空则不渲染模板。",
+    "pathHint": "例如 /Daily Notes/{{now | date \"2006/01\"}}。",
+    "templateHint": "填写相对于工作空间 data/templates/ 的路径，例如 monthly-template.md。留空则跳过模板。",
     "pathRequired": "月记存放路径不能为空"
   },
   "yearly": {
-    "enable": "年记开关",
+    "enable": "年记",
     "pathLabel": "年记存放路径",
     "templateLabel": "年记模板路径",
-    "pathHint": "可使用日期格式模板变量，例如 /Daily Notes/{{now | date \"2006\"}}。",
-    "templateHint": "例如 yearly-template.md，需要将该文件放置于工作空间/data/templates/ 下。留空则不渲染模板。",
+    "pathHint": "例如 /Daily Notes/{{now | date \"2006\"}}。",
+    "templateHint": "填写相对于工作空间 data/templates/ 的路径，例如 yearly-template.md。留空则跳过模板。",
     "pathRequired": "年记存放路径不能为空"
   }
 }

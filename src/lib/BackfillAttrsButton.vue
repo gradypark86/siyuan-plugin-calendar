@@ -1,5 +1,6 @@
 <template>
   <button
+    type="button"
     class="b3-button b3-button--outline"
     @click="backfillAttrs"
     :disabled="processing"
@@ -94,6 +95,13 @@ async function backfillAttrs() {
 
 <style scoped>
 .b3-button {
-  min-width: 120px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 </style>

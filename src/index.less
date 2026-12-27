@@ -16,106 +16,99 @@
 @import '@arco-design/web-vue/es/scrollbar/style/index.css';
 @import '@arco-design/web-vue/es/select/style/index.css';
 
-// tabs
-@import '@arco-design/web-vue/es/tabs/style/index.css';
-
 .b3-menu[data-name='Calendar'] {
-  width: 300px !important;
+  &:not(.b3-menu--fullscreen) {
+    width: min(320px, calc(100vw - 16px)) !important;
+  }
 
-  .arco-select {
-    margin-right: 5px !important;
+  // Savor appends its animated editor caret to the body above SiYuan's menus.
+  &:not(.fn__none) ~ .savor-smooth-caret {
+    visibility: hidden;
+  }
+
+  .b3-menu__item {
+    // Only the non-interactive mount receives focus when leaving the editor.
+    > [tabindex='-1']:focus {
+      outline: none;
+    }
+
+    &,
+    &--current {
+      // The calendar uses inline-size containment. Give its mount the full menu width.
+      display: block;
+      width: 100% !important;
+      min-width: 0;
+      background-color: transparent !important;
+      height: auto !important;
+      padding: 0;
+      white-space: normal;
+      cursor: default;
+    }
   }
 }
 
-[data-name='Calendar'] {
-  .b3-menu__item {
-    &,
-    &--current {
-      background-color: transparent !important;
-      height: auto !important;
-      width: auto !important;
-      padding: 0;
+.calendar-panel-root,
+.calendar-notebook-popup {
+  --color-bg-1: var(--b3-theme-background);
+  --color-bg-2: var(--b3-theme-background);
+  --color-bg-popup: var(--b3-theme-background);
+  --color-primary-light-2: var(--b3-theme-primary-lightest);
+  --color-fill-2: var(--b3-list-hover);
+  --color-fill-3: var(--b3-list-hover);
+  --color-neutral-3: var(--b3-border-color);
+  --color-text-1: var(--b3-theme-on-background);
+  --color-text-2: var(--b3-theme-on-background);
+  --color-text-3: var(--b3-theme-on-surface);
+  --color-text-4: var(--b3-theme-on-surface);
+
+  .arco-select-view-single {
+    box-sizing: border-box;
+    &:focus-within,
+    &.arco-select-view-focus {
+      border-color: var(--b3-theme-primary);
     }
   }
 
-  .arco-select-view-single {
-    box-sizing: border-box !important;
+  .arco-select-dropdown {
+    padding: 4px;
+  }
+
+  .arco-select-option {
+    border-radius: var(--b3-border-radius, 6px);
+    &.arco-select-option-selected {
+      color: var(--b3-theme-on-background);
+      background: var(--b3-theme-primary-lightest);
+    }
   }
 }
-.arco-tabs,
-.arco-trigger-popup {
-  // 主色 (r,g,b)
-  --arco-primary: 53, 117, 240;
-  --primary-6: var(--arco-primary);
-  // 浅主色
-  --color-primary-light-2: var(--b3-theme-primary-lightest);
 
-  // 页面底色
-  --color-bg-1: var(--b3-menu-background);
-  // 下拉选择框输入时底色
-  --color-bg-2: var(--b3-menu-background);
-  // 下拉选择框底色 && 下拉菜单选项悬浮底色
-  --color-fill-2: var(--b3-list-hover);
-  --color-fill-3: var(--b3-list-hover);
-
-  // 日历底色
-  --color-bg-popup: var(--b3-theme-background);
-
-  // 边框颜色
-  --color-neutral-3: var(--b3-border-color);
-
-  // 文字颜色
-  --color-text-1: var(--b3-theme-on-background);
-
-  color: var(--color-text-1);
-  svg {
-    fill: none;
-  }
-  a:hover {
-    text-decoration: none;
-  }
-  // :deep(svg) {
-  //     fill: none;
-  // }
-  // :deep(a:hover) {
-  //     text-decoration: none;
-  // }
-}
-
-/* Settings dialog: edge-to-edge panel (no b3-dialog__content padding frame) */
 .b3-dialog__container.calendar-setting-dialog {
-  overflow: hidden !important;
+  overflow: hidden;
 
   > .b3-dialog__body {
-    padding: 0 !important;
-    margin: 0 !important;
-    border: none !important;
-    box-shadow: none !important;
-    background: var(--b3-theme-surface) !important;
-    display: flex !important;
-    flex-direction: column !important;
-    flex: 1 1 auto !important;
-    min-height: 0 !important;
-    overflow: hidden !important;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
   }
 
   .calendar-setting-dialog__panel {
-    flex: 1 1 auto !important;
-    min-height: 0 !important;
-    height: 100% !important;
-    overflow: hidden !important;
-    background: var(--b3-theme-surface) !important;
+    container-type: inline-size;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
   }
 
   > .b3-dialog__body > .b3-dialog__action {
-    flex-shrink: 0 !important;
+    flex-shrink: 0;
+    border-top: 1px solid var(--b3-border-color);
+    padding: 12px 20px;
+
+    button {
+      min-width: 64px;
+      min-height: 32px;
+    }
   }
-}
-
-.arco-select-dropdown {
-  padding: 6px !important;
-}
-
-.arco-select-option {
-  border-radius: var(--border-radius-medium);
 }

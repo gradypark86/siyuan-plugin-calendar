@@ -15,19 +15,19 @@ import itIT from '@arco-design/web-vue/es/locale/lang/it-it';
 import thTH from '@arco-design/web-vue/es/locale/lang/th-th';
 import viVN from '@arco-design/web-vue/es/locale/lang/vi-vn';
 
-const locales: { [key: string]: typeof zhCN } = {
-  zh_CN: zhCN,
-  en_US: enUS,
-  es_ES: esES,
-  ja_JP: jaJP,
-  id_ID: idID,
-  fr_FR: frFR,
-  pt_PT: ptPT,
-  de_DE: deDE,
-  ko_KR: koKR,
-  it_IT: itIT,
-  th_TH: thTH,
-  vi_VN: viVN,
+const locales: Record<string, typeof zhCN> = {
+  zh: zhCN,
+  en: enUS,
+  es: esES,
+  ja: jaJP,
+  id: idID,
+  fr: frFR,
+  pt: ptPT,
+  de: deDE,
+  ko: koKR,
+  it: itIT,
+  th: thTH,
+  vi: viVN,
 };
 
 export function formatMsg(key: string) {
@@ -36,7 +36,8 @@ export function formatMsg(key: string) {
 }
 
 const localeType = ref('zh_CN');
-const locale = computed(() => locales[localeType.value] || zhCN);
+// SiYuan sends both short and regional codes, e.g. en, en_US and zh-CN.
+const locale = computed(() => locales[localeType.value.split(/[_-]/)[0].toLowerCase()] || enUS);
 let localeRequest: Promise<void> | undefined;
 
 export function useLocale() {

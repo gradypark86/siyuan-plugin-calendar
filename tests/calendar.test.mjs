@@ -5,6 +5,7 @@ import { createRenderer, h, nextTick, shallowRef } from 'vue';
 import Calendar from '@/components/Calendar.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import BackfillAttrsButton from '@/lib/BackfillAttrsButton.vue';
+import DayRolloverTimeInput from '@/lib/DayRolloverTimeInput.vue';
 import { CusNotebook } from '@/utils/notebook';
 import * as settings from '@/hooks/useSiYuan';
 import { messages, opened, setupKernel } from './kernel.mjs';
@@ -373,6 +374,44 @@ test('a superseded confirmation settles and frees the first date', async t => {
   assert.equal(await first, false);
   dialog.handleConfirm();
   assert.equal(await second, true);
+});
+
+test('arrow keys move the focused day across years without opening or creating notes', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 25, 12).valueOf() });
+  const { calendar, kernel } = setupCalendar(t);
+  const event = { key: 'ArrowDown', preventDefault() {}, stopPropagation() {} };
+  const december = calendar.displayedMonth.value;
+  assert.equal(calendar.tabDate.value, '2026-12-25');
+  await calendar.moveDayFocus(event, december.date(25));
+  assert.equal(calendar.tabDate.value, '2027-01-01');
+  assert.equal(calendar.displayedMonth.value.format('YYYY-MM'), '2027-01');
+  await calendar.moveDayFocus({ ...event, key: 'ArrowLeft' }, calendar.displayedMonth.value);
+  assert.equal(calendar.tabDate.value, '2026-12-31');
+  assert.equal(calendar.selectedDate.value, null);
+  assert.deepEqual(opened, []);
+  assert.equal(kernel.count('createDocByParent'), 0);
+  assert.equal(kernel.count('createDailyNote'), 0);
+});
+
+test('rollover fields accept a second digit after Vue synchronizes the first', async t => {
+  const control = mountPanel(t, DayRolloverTimeInput, () => ({}));
+  t.after(() => {
+    settings.dayRolloverHour.value = 0;
+    settings.dayRolloverMinute.value = 0;
+  });
+  control.onHourInput({ target: { value: '2' } });
+  control.onMinuteInput({ target: { value: '5' } });
+  await nextTick();
+  assert.equal(control.hourText.value, '2');
+  assert.equal(control.minuteText.value, '5');
+  control.onHourInput({ target: { value: '23' } });
+  control.onMinuteInput({ target: { value: '59' } });
+  await nextTick();
+  assert.equal(settings.dayRolloverHour.value, 23);
+  assert.equal(settings.dayRolloverMinute.value, 59);
+  control.onMinuteInput({ target: { value: '7' } });
+  control.commitMinute();
+  assert.equal(control.minuteText.value, '07');
 });
 
 test('the visible month and today marker roll over at the configured local time', async t => {

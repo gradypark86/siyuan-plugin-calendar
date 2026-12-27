@@ -1,350 +1,298 @@
-<!--
- * Settings panel with left-right layout (SiYuan native config style).
- * Inspired by frostime/siyuan-dailynote-today.
--->
 <template>
-  <div class="fn__flex-1 fn__flex config__panel settings-root">
-    <!-- Left vertical tab bar -->
-    <ul class="b3-tab-bar b3-list b3-list--background settings-tab-bar">
-      <li
-        class="b3-list-item"
-        :class="{ 'b3-list-item--focus': activeTab === 'basic' }"
-        @click="activeTab = 'basic'"
+  <div class="settings-root">
+    <div class="settings-nav" role="tablist" :aria-label="i18n.tabName" @keydown="onTabKey">
+      <button
+        v-for="tab in tabs"
+        :id="'calendar-tab-' + tab.key"
+        :key="tab.key"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.key"
+        :aria-controls="'calendar-page-' + tab.key"
+        :tabindex="activeTab === tab.key ? 0 : -1"
+        @click="activeTab = tab.key"
       >
-        <span class="b3-list-item__text">{{ tabText.basic }}</span>
-      </li>
-      <li
-        class="b3-list-item"
-        :class="{ 'b3-list-item--focus': activeTab === 'periodic' }"
-        @click="activeTab = 'periodic'"
-      >
-        <span class="b3-list-item__text">{{ tabText.periodic }}</span>
-      </li>
-      <li
-        class="b3-list-item"
-        :class="{ 'b3-list-item--focus': activeTab === 'advanced' }"
-        @click="activeTab = 'advanced'"
-      >
-        <span class="b3-list-item__text">{{ tabText.advanced }}</span>
-      </li>
-    </ul>
+        <svg aria-hidden="true"><use :href="'#' + tab.icon" /></svg>
+        {{ i18n.settingsTabs?.[tab.key] || tab.label }}
+      </button>
+    </div>
 
-    <!-- Right content -->
-    <div class="config__tab-wrap settings-content">
-      <!-- Basic -->
-      <div
-        class="config__tab-container"
-        :class="{ 'fn__none': activeTab !== 'basic' }"
-      >
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.position?.title || 'Position' }}
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <SySelect />
-          </div>
-        </label>
-
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.weekStart?.title || 'Week starts on' }}
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <WeekStartSelect />
-          </div>
-        </label>
-
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.showWeekNum?.title || 'Show week number' }}
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <ShowWeekNumToggle />
-          </div>
-        </label>
+    <div
+      v-show="activeTab === 'basic'"
+      id="calendar-page-basic"
+      role="tabpanel"
+      aria-labelledby="calendar-tab-basic"
+      class="settings-page"
+    >
+      <label class="setting-row">
+        {{ i18n.position?.title || 'Position' }}
+        <SySelect />
+      </label>
+      <label class="setting-row">
+        {{ i18n.weekStart?.title || 'Week starts on' }}
+        <WeekStartSelect />
+      </label>
+      <label class="setting-row">
+        {{ i18n.showWeekNum?.title || 'Show week number' }}
+        <ShowWeekNumToggle />
+      </label>
+      <div class="setting-row">
+        <div>
+          {{ i18n.dayRolloverHour?.title || 'New day starts at' }}
+          <p class="setting-hint">{{ i18n.dayRolloverHour?.hint }}</p>
+        </div>
+        <DayRolloverTimeInput />
       </div>
+      <label class="setting-row">
+        <span>
+          {{ i18n.confirmCreateDailyNote?.title || 'Confirm before creating daily note' }}
+          <span class="setting-hint">{{ i18n.confirmCreateDailyNote?.hint }}</span>
+        </span>
+        <ConfirmCreateDailyToggle />
+      </label>
+    </div>
 
-      <!-- Periodic -->
-      <div
-        class="config__tab-container settings-scroll"
-        :class="{ 'fn__none': activeTab !== 'periodic' }"
-      >
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.weekly?.enable || 'Enable weekly notes' }}
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <WeeklySettings />
-          </div>
-        </label>
+    <div
+      v-show="activeTab === 'periodic'"
+      id="calendar-page-periodic"
+      role="tabpanel"
+      aria-labelledby="calendar-tab-periodic"
+      class="settings-page"
+    >
+      <WeeklyNoteGroup />
+    </div>
 
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.autoCreateWeekly?.title || 'Automatically create weekly note' }}
-            <div class="b3-label__text">
-              {{ t.autoCreateWeekly?.hint || 'When creating a daily note, create the current weekly note if it does not exist.' }}
-            </div>
-            <div v-if="autoCreateWeeklyForced" class="b3-label__text auto-create-weekly-forced">
-              {{ t.autoCreateWeekly?.forcedHint || 'Forced on because the weekly note path contains the daily note path.' }}
-            </div>
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <AutoCreateWeeklyToggle />
-          </div>
-        </label>
-
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.monthly?.enable || 'Enable monthly notes' }}
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <MonthlySettings />
-          </div>
-        </label>
-
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.yearly?.enable || 'Enable yearly notes' }}
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <YearlySettings />
-          </div>
-        </label>
-
-        <WeeklyNoteGroup />
-      </div>
-
-      <!-- Advanced -->
-      <div
-        class="config__tab-container"
-        :class="{ 'fn__none': activeTab !== 'advanced' }"
-      >
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.weekNumRule?.title || 'Week number rule' }}
-            <div class="b3-label__text">
-              {{
-                t.weekNumRule?.hint ||
-                'Calendar week: the week containing Jan 1 is week 1. ISO 8601: the week starts on Monday and the week containing the first Thursday is week 1; it only takes effect when "Week starts on" is set to Monday. Weekly notes with document attributes are unaffected by switching rules; if historical weekly notes have no attributes yet, run "Backfill Now" before changing this setting.'
-              }}
-            </div>
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <WeekNumRuleSelect />
-          </div>
-        </label>
-
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.backfillAttrs?.title || 'Backfill periodic note attributes' }}
-            <div class="b3-label__text">
-              {{
-                t.backfillAttrs?.hint ||
-                'Periodic notes created after v0.5.0 already have document attributes automatically. Only notes created before v0.5.0 need backfilling. This scans the weekly/monthly/yearly notes in the current notebook and adds missing attributes, so the calendar can still find them even if you change their storage paths later.'
-              }}
-            </div>
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <BackfillAttrsButton />
-          </div>
-        </label>
-
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.dayRolloverHour?.title || 'New day starts at' }}
-            <div class="b3-label__text">
-              {{
-                t.dayRolloverHour?.hint ||
-                'Before this time, "today" is still treated as the previous day when creating daily notes.'
-              }}
-            </div>
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <DayRolloverTimeInput />
-          </div>
-        </label>
-
-        <label class="fn__flex b3-label setting-item">
-          <div class="fn__flex-1">
-            {{ t.confirmCreateDailyNote?.title || 'Confirm before creating daily note' }}
-            <div class="b3-label__text">
-              {{
-                t.confirmCreateDailyNote?.hint ||
-                'When enabled, clicking a date without a daily note shows a confirmation dialog before creating it. Turn off to create immediately.'
-              }}
-            </div>
-          </div>
-          <span class="fn__space"></span>
-          <div class="setting-control">
-            <ConfirmCreateDailyToggle />
-          </div>
-        </label>
+    <div
+      v-show="activeTab === 'advanced'"
+      id="calendar-page-advanced"
+      role="tabpanel"
+      aria-labelledby="calendar-tab-advanced"
+      class="settings-page"
+    >
+      <label class="setting-row">
+        <span>
+          {{ i18n.weekNumRule?.title || 'Week number rule' }}
+          <span class="setting-hint">{{ i18n.weekNumRule?.hint }}</span>
+        </span>
+        <WeekNumRuleSelect />
+      </label>
+      <div class="setting-row backfill-row">
+        <div>
+          {{ i18n.backfillAttrs?.title || 'Backfill periodic note attributes' }}
+          <p class="setting-hint">{{ i18n.backfillAttrs?.hint }}</p>
+          <span v-if="currentNotebook" class="notebook-name">
+            <svg aria-hidden="true"><use href="#iconNotebook" /></svg>
+            {{ currentNotebook.name }}
+          </span>
+        </div>
+        <BackfillAttrsButton />
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { i18n, autoCreateWeeklyForced } from '@/hooks/useSiYuan';
+import { ref } from 'vue';
+import { currentNotebook, i18n } from '@/hooks/useSiYuan';
 import SySelect from './SySelect.vue';
 import WeekStartSelect from './WeekStartSelect.vue';
 import WeekNumRuleSelect from './WeekNumRuleSelect.vue';
 import ShowWeekNumToggle from './ShowWeekNumToggle.vue';
-import WeeklySettings from './WeeklySettings.vue';
-import AutoCreateWeeklyToggle from './AutoCreateWeeklyToggle.vue';
-import MonthlySettings from './MonthlySettings.vue';
-import YearlySettings from './YearlySettings.vue';
 import WeeklyNoteGroup from './WeeklyNoteGroup.vue';
 import DayRolloverTimeInput from './DayRolloverTimeInput.vue';
 import ConfirmCreateDailyToggle from './ConfirmCreateDailyToggle.vue';
 import BackfillAttrsButton from './BackfillAttrsButton.vue';
 
-const activeTab = ref<'basic' | 'periodic' | 'advanced'>('basic');
+const tabs = [
+  { key: 'basic', icon: 'iconCalendar', label: 'Panel settings' },
+  { key: 'periodic', icon: 'iconFileText', label: 'Periodic notes' },
+  { key: 'advanced', icon: 'iconAlignSettings', label: 'Advanced' },
+] as const;
+const activeTab = ref<typeof tabs[number]['key']>('basic');
 
-const t = computed(() => (i18n.value || {}) as any);
-
-const tabText = computed(() => {
-  const tabs = t.value.settingsTabs || {};
-  return {
-    basic: tabs.basic || 'Basic',
-    periodic: tabs.periodic || 'Periodic Notes',
-    advanced: tabs.advanced || 'Advanced',
-  };
-});
+function onTabKey(event: KeyboardEvent) {
+  const index = tabs.findIndex(tab => tab.key === activeTab.value);
+  let next: number;
+  switch (event.key) {
+    case 'ArrowRight':
+    case 'ArrowDown':
+      next = (index + 1) % tabs.length;
+      break;
+    case 'ArrowLeft':
+    case 'ArrowUp':
+      next = (index + tabs.length - 1) % tabs.length;
+      break;
+    case 'Home':
+      next = 0;
+      break;
+    case 'End':
+      next = tabs.length - 1;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  activeTab.value = tabs[next].key;
+  (event.currentTarget as HTMLElement).querySelectorAll('button')[next].focus();
+}
 </script>
 
 <style scoped>
 .settings-root {
-  width: 100%;
+  display: grid;
+  grid-template-columns: 174px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
-  min-height: 0;
-  box-sizing: border-box;
-  overflow: hidden;
-  margin: 0;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-  background: var(--b3-theme-surface);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--b3-theme-on-background);
+  background: var(--b3-theme-background);
+  overflow-wrap: anywhere;
 }
 
-.settings-tab-bar {
-  width: 140px;
-  flex-shrink: 0;
-  min-width: 72px;
-  box-sizing: border-box;
-  padding: 6px 0;
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 10px;
+  background: var(--b3-theme-surface);
   border-right: 1px solid var(--b3-border-color);
-  overflow-y: auto;
-  background: var(--b3-theme-surface);
+  overflow: auto;
 }
 
-.settings-tab-bar :deep(.b3-list-item) {
-  padding-left: 1rem;
-  margin: 2px 4px;
-  border-radius: 6px;
+.settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  flex: none;
+  border: none;
+  border-radius: var(--b3-border-radius, 6px);
+  padding: 8px 10px;
+  color: var(--b3-theme-on-background);
+  background: transparent;
+  font: inherit;
+  text-align: start;
   cursor: pointer;
 }
 
-.settings-content {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  background: var(--b3-theme-surface);
+.settings-root svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: currentColor;
+  color: var(--b3-theme-on-surface);
 }
 
-.config__tab-container {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 8px 18px 16px 18px;
-  box-sizing: border-box;
+.settings-nav button:hover { background: var(--b3-list-hover); }
+
+.settings-nav button[aria-selected="true"] {
+  background: var(--b3-theme-primary-lightest);
+  font-weight: 600;
 }
 
-.setting-item {
-  align-items: center;
-  margin: 0;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--b3-border-color);
-  /* Reset default b3-label outer box so rows don't look nested */
-  border-left: none !important;
-  border-right: none !important;
-  border-top: none !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  background: transparent !important;
+.settings-nav button[aria-selected="true"] svg {
+  color: var(--b3-theme-primary);
 }
 
-.setting-item:last-of-type {
-  border-bottom: none;
+.settings-root :deep(button:focus-visible),
+.settings-root :deep(.b3-switch:focus-visible) {
+  outline: 2px solid var(--b3-theme-primary);
+  outline-offset: 2px;
 }
 
-.setting-control {
+.settings-page {
+  padding: 4px 24px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+#calendar-page-periodic { padding-bottom: 6px; }
+
+.setting-row {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 16px 0;
+  min-height: 32px;
+}
+
+.setting-row + .setting-row {
+  border-top: 1px solid var(--b3-border-color);
+}
+
+.setting-row :deep(.b3-select) {
+  flex: none;
+  width: 150px;
+  height: 32px;
+  border-radius: var(--b3-border-radius, 6px);
+}
+
+.setting-row :deep(.time-input),
+.setting-row :deep(.b3-button) {
   flex-shrink: 0;
+  max-width: 45%;
 }
 
-/* Override fixed widths inside action widgets so they sit cleanly on the right */
-.setting-control :deep(.switch-container) {
-  width: auto;
-  min-width: 0;
-  height: auto;
+.settings-root :deep(.b3-switch:disabled) { cursor: default; }
+
+.setting-hint {
+  display: block;
+  margin: 6px 0 0;
+  line-height: 1.6;
+  font-size: 13px;
+  color: var(--b3-theme-on-surface);
 }
 
-.setting-control :deep(.b3-select) {
-  width: 180px;
+.notebook-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 13px;
 }
 
-.setting-control :deep(.time-input) {
-  width: auto;
-}
-
-/* Periodic path groups keep their own spacing */
-.settings-scroll :deep(.weekly-settings-container) {
-  margin-top: 4px;
-  padding-left: 0;
-}
-
-@media screen and (max-width: 768px) {
-  .settings-tab-bar {
-    width: 96px;
-    min-width: 64px;
+@container (max-width: 640px) {
+  .settings-root {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
-  .settings-tab-bar :deep(.b3-list-item) {
-    padding-left: 0.5rem;
-    height: 40px;
-    line-height: 40px;
+  .settings-nav {
+    flex-direction: row;
+    padding: 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--b3-border-color);
   }
 
-  .settings-tab-bar :deep(.b3-list-item__text) {
-    font-size: 12px;
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-    word-break: break-word;
+  .settings-nav button {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    padding: 6px 4px;
+    text-align: center;
+    font-size: 13px;
+    gap: 5px;
   }
 
-  .config__tab-container {
-    padding: 8px 10px 12px 10px;
+  .settings-page { padding-inline: 16px; }
+  .setting-row { gap: 12px; }
+  .setting-row :deep(.b3-select) { width: min(150px, 46%); }
+}
+
+@container (max-width: 460px) {
+  .settings-nav svg { display: none; }
+  .setting-row { align-items: flex-start; }
+  .setting-row :deep(.switch-container) { padding-top: 2px; }
+  #calendar-page-advanced .setting-row {
+    flex-direction: column;
+  }
+  #calendar-page-advanced :deep(.b3-select),
+  .backfill-row :deep(.b3-button) {
+    width: 100%;
+    max-width: none;
   }
 }
 </style>

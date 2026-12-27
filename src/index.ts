@@ -76,6 +76,7 @@ function reportSettingsError(error: unknown) {
 export default class ArcoCalendarPlugin extends Plugin {
   private topEle!: HTMLElement;
   private menuEle!: HTMLElement;
+  private calendarMenu?: Menu;
   private menuVueApp: VueApp | null = null;
   private dockVueApp: VueApp | null = null;
   private settingsDialog: Dialog | null = null;
@@ -133,10 +134,6 @@ export default class ArcoCalendarPlugin extends Plugin {
     }
   }
 
-  /**
-   * Custom settings dialog (edge-to-edge left-right layout).
-   * Avoids official Setting.addItem wrapper which injects outer b3-label padding/border.
-   */
   openSetting() {
     if (this.settingsDialog || this.savingSettings || this.unloaded) return;
     const settingsSnapshot = { ...settings };
@@ -144,7 +141,7 @@ export default class ArcoCalendarPlugin extends Plugin {
     let closed = false;
     let settingsApp: VueApp | undefined;
     const cancelLabel = i18n.value?.msg?.cancel || 'Cancel';
-    const saveLabel = i18n.value?.msg?.confirm || 'Save';
+    const saveLabel = window.siyuan.languages?.save || i18n.value?.msg?.confirm || 'Save';
     const title =
       this.displayName ||
       this.i18n?.tabName ||
@@ -153,18 +150,16 @@ export default class ArcoCalendarPlugin extends Plugin {
 
     const dialog = new Dialog({
       title,
-      // Do NOT use class "b3-dialog__content" here — it has default padding: 16px 24px
-      // which creates the white frame around the panel.
       content: `
-        <div id="calendar-setting-panel" class="calendar-setting-dialog__panel" style="flex:1;min-height:0;overflow:hidden;height:100%;"></div>
+        <div id="calendar-setting-panel" class="calendar-setting-dialog__panel"></div>
         <div class="b3-dialog__action">
           <button class="b3-button b3-button--cancel" data-action="cancel">${cancelLabel}</button>
           <div class="fn__space"></div>
-          <button class="b3-button b3-button--text" data-action="save">${saveLabel}</button>
+          <button class="b3-button" data-action="save">${saveLabel}</button>
         </div>
       `,
-      width: isMobile.value ? '100%' : '50rem',
-      height: isMobile.value ? '100%' : '34rem',
+      width: isMobile.value ? '100%' : 'min(50rem, calc(100vw - 24px))',
+      height: isMobile.value ? '100%' : 'min(34rem, calc(100vh - 24px))',
       destroyCallback: () => {
         closed = true;
         settingsApp?.unmount();
@@ -174,25 +169,7 @@ export default class ArcoCalendarPlugin extends Plugin {
     });
     this.settingsDialog = dialog;
 
-    // Mark container for scoped CSS overrides.
-    const container = dialog.element.querySelector(
-      '.b3-dialog__container'
-    ) as HTMLElement | null;
-    container?.classList.add('calendar-setting-dialog');
-
-    // Flatten body so the panel fills edge-to-edge under the header / above actions.
-    const body = dialog.element.querySelector(
-      '.b3-dialog__body'
-    ) as HTMLElement | null;
-    if (body) {
-      body.style.cssText =
-        'padding:0;margin:0;border:none;box-shadow:none;overflow:hidden;' +
-        'display:flex;flex-direction:column;flex:1;min-height:0;' +
-        'background:var(--b3-theme-surface);box-sizing:border-box;';
-    }
-    if (container) {
-      container.style.overflow = 'hidden';
-    }
+    dialog.element.querySelector('.b3-dialog__container')?.classList.add('calendar-setting-dialog');
 
     const mountEl = dialog.element.querySelector(
       '#calendar-setting-panel'
@@ -253,7 +230,7 @@ export default class ArcoCalendarPlugin extends Plugin {
     });
   }
 
-  private openCalendar() {
+  private openCalendar(direction?: 'left' | 'right') {
     if (!this.menuEle) return;
 
     let rect = this.topEle?.getBoundingClientRect();
@@ -265,16 +242,27 @@ export default class ArcoCalendarPlugin extends Plugin {
       rect = more.getBoundingClientRect();
     }
 
-    const menu = new Menu('Calendar');
+    const active = document.activeElement;
+    const editor = !isMobile.value && active instanceof HTMLElement && active.isContentEditable ? active : null;
+    const menu = new Menu('Calendar', () => {
+      // Restore editing only if the user hasn't moved to another document or control.
+      if (editor && this.menuEle.contains(document.activeElement) && editor.getClientRects().length) {
+        editor.focus({ preventScroll: true });
+      }
+    });
+    this.calendarMenu = menu;
     menu.addItem({ element: this.menuEle });
     if (isMobile.value) {
       menu.fullscreen();
     } else {
       menu.open({
-        x: rect.left,
+        x: direction === 'right' ? rect.right : rect.left,
         y: rect.bottom,
-        isLeft: true,
+        isLeft: direction !== 'left',
       });
+      if (editor && document.activeElement === editor && this.menuEle.isConnected) {
+        this.menuEle.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -283,29 +271,18 @@ export default class ArcoCalendarPlugin extends Plugin {
       icon: 'iconCalendar',
       title: this.i18n.openCalendar,
       position: direction,
-      callback: () => {
-        let rect = this.topEle.getBoundingClientRect();
-        // 如果被隐藏，则使用更多按钮
-        if (rect.width === 0) {
-          rect = document.querySelector('#barMore')!.getBoundingClientRect();
-        }
-        const menu = new Menu('Calendar');
-        menu.addItem({ element: this.menuEle });
-        if (isMobile.value) {
-          menu.fullscreen();
-        } else {
-          menu.open({
-            x: rect[direction],
-            y: rect.bottom,
-            isLeft: direction !== 'left',
-          });
-        }
-      },
+      callback: () => this.openCalendar(direction),
     });
     this.menuVueApp?.unmount();
     this.menuEle?.remove();
     this.menuEle = document.createElement('div');
-    this.menuVueApp = createApp(App);
+    this.menuEle.tabIndex = -1;
+    this.menuVueApp = createApp(App, {
+      onOpenSettings: () => {
+        this.calendarMenu?.close();
+        this.openSetting();
+      },
+    });
     this.menuVueApp.mount(this.menuEle);
   }
 
@@ -323,7 +300,7 @@ export default class ArcoCalendarPlugin extends Plugin {
       type: 'dock_tab',
       init: dock => {
         this.dockVueApp?.unmount();
-        this.dockVueApp = createApp(App);
+        this.dockVueApp = createApp(App, { onOpenSettings: () => this.openSetting() });
         this.dockVueApp.mount(dock.element);
       },
     });

@@ -1,24 +1,26 @@
 <template>
-  <div class="time-input" :title="label" :aria-label="label">
+  <div class="time-input" role="group" :title="label" :aria-label="label">
     <input
-      class="b3-text-field time-part"
+      class="time-part"
       type="text"
       inputmode="numeric"
       maxlength="2"
       :value="hourText"
       :aria-label="hourAria"
+      @focus="selectPart"
       @input="onHourInput"
       @blur="commitHour"
       @keydown.enter.prevent="commitHour"
     />
     <span class="time-sep" aria-hidden="true">:</span>
     <input
-      class="b3-text-field time-part"
+      class="time-part"
       type="text"
       inputmode="numeric"
       maxlength="2"
       :value="minuteText"
       :aria-label="minuteAria"
+      @focus="selectPart"
       @input="onMinuteInput"
       @blur="commitMinute"
       @keydown.enter.prevent="commitMinute"
@@ -53,12 +55,19 @@ const minuteAria = computed(
 const hourText = ref(pad2(normalizeDayRolloverHour(dayRolloverHour.value)));
 const minuteText = ref(pad2(normalizeDayRolloverMinute(dayRolloverMinute.value)));
 
+// Padding a first keystroke would fill maxlength before the second digit.
 watch(dayRolloverHour, value => {
+  if (hourText.value.length === 1 && Number(hourText.value) === value) return;
   hourText.value = pad2(normalizeDayRolloverHour(value));
 });
 watch(dayRolloverMinute, value => {
+  if (minuteText.value.length === 1 && Number(minuteText.value) === value) return;
   minuteText.value = pad2(normalizeDayRolloverMinute(value));
 });
+
+function selectPart(event: FocusEvent) {
+  (event.target as HTMLInputElement).select();
+}
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -112,20 +121,42 @@ function commitMinute() {
 .time-input {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  justify-content: flex-end;
+  box-sizing: border-box;
+  height: 32px;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--b3-border-color);
+  border-radius: 6px;
+  background: var(--b3-theme-background);
+  color: var(--b3-theme-on-surface);
+}
+
+.time-input:focus-within {
+  border-color: var(--b3-theme-primary);
 }
 
 .time-part {
-  width: 48px;
+  box-sizing: border-box;
+  width: 36px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  background-color: var(--b3-theme-background) !important;
-  color: var(--b3-theme-on-surface) !important;
+}
+
+.time-part:focus {
+  outline: 1px solid var(--b3-theme-primary);
+  outline-offset: -1px;
+  background: var(--b3-theme-primary-lightest);
 }
 
 .time-sep {
-  color: var(--b3-theme-on-surface);
   font-weight: 600;
   opacity: 0.8;
   user-select: none;

@@ -2,9 +2,8 @@
   <select
     class="b3-select"
     v-model.number="weekStart"
-    style="width: 180px;"
-    :title="i18n.value?.weekStart?.title || 'Week starts on'"
-    :aria-label="i18n.value?.weekStart?.title || 'Week starts on'"
+    :title="i18n?.weekStart?.title || 'Week starts on'"
+    :aria-label="i18n?.weekStart?.title || 'Week starts on'"
   >
     <option :value="0">{{ weekStartText.sunday }}</option>
     <option :value="1">{{ weekStartText.monday }}</option>

@@ -40,6 +40,6 @@ export const dayRolloverHour = ref<number>(0);
 export const dayRolloverMinute = ref<number>(0);
 /**
  * When true, ask for confirmation before creating a missing daily note.
- * Default true (opt-out): stays on until the user turns it off in Advanced settings.
+ * Default true (opt-out): stays on until the user turns it off in Panel settings.
  */
 export const confirmCreateDailyNote = ref<boolean>(true);

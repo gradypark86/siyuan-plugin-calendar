@@ -23,7 +23,7 @@
     "periodicPathAutoDisabled": "Detected empty storage paths and automatically disabled related toggles: {items}"
   },
   "position": {
-    "title": "Button entrance position",
+    "title": "Calendar location",
     "topLeft": "Top left",
     "topRight": "Top right",
     "dock": "Dock"
@@ -38,7 +38,7 @@
   },
   "weekNumRule": {
     "title": "Week number rule",
-    "hint": "Calendar week: the week containing Jan 1 is week 1. ISO 8601: the week starts on Monday and the week containing the first Thursday is week 1; it only takes effect when “Week starts on” is set to Monday. Weekly notes with document attributes are unaffected by switching rules; if historical weekly notes have no attributes yet, run “Backfill Now” before changing this setting.",
+    "hint": "Calendar weeks start with the week containing January 1. ISO 8601 counts the week with the first Thursday as week 1 and requires a Monday start. Switching rules preserves weekly notes with attributes. If older notes lack attributes, use “Backfill Now” first.",
     "calendar": "Calendar week",
     "iso": "ISO 8601"
   },
@@ -57,46 +57,46 @@
   },
   "settingsTabs": {
     "basic": "Panel Settings",
-    "periodic": "Periodic Notes Settings",
+    "periodic": "Periodic Notes",
     "advanced": "Advanced"
   },
   "dayRolloverHour": {
     "title": "New day starts at",
-    "hint": "Before this time, \"today\" is still treated as the previous day. For example, with 02:30, clicking Today before 2:30 AM opens/creates yesterday's daily note. Hour 0–23, minute 0–59.",
+    "hint": "With a 02:30 start, clicking Today before 2:30 AM opens or creates yesterday’s note. Use 00–23 for hours and 00–59 for minutes.",
     "hourLabel": "Hour",
     "minuteLabel": "Minute"
   },
   "confirmCreateDailyNote": {
-    "title": "Confirm before creating daily note",
-    "hint": "When enabled, clicking a date without a daily note shows a confirmation dialog before creating it. Turn off to create immediately."
+    "title": "Confirm before creating a daily note",
+    "hint": "Ask before creating a note for an empty date. Turn off to create it immediately."
   },
   "weekly": {
-    "enable": "Enable weekly notes",
+    "enable": "Weekly notes",
     "pathLabel": "Weekly notes path",
     "templateLabel": "Weekly template path",
-    "pathHint": "You can use date template variables, e.g. /Daily Notes/{{now | date \"2006/01\"}}/{{now | date \"2006\"}}-W{{weekly}} — {{weekly}} is the week number.",
-    "templateHint": "e.g. weekly-template.md — place this file under workspace/data/templates/. Leave empty to skip template rendering.",
+    "pathHint": "For example, /Daily Notes/{{now | date \"2006/01\"}}/{{now | date \"2006\"}}-W{{weekly}} uses {{weekly}} for the week number.",
+    "templateHint": "Use a path relative to data/templates/, e.g. weekly-template.md. Leave blank to skip.",
     "pathRequired": "Weekly notes path is required."
   },
   "autoCreateWeekly": {
-    "title": "Automatically create weekly note",
+    "title": "Create weekly notes automatically",
     "hint": "When creating a daily note, create the current weekly note if it does not exist.",
-    "forcedHint": "Forced on because the weekly note path contains the daily note path."
+    "forcedHint": "Always on because the daily and weekly note paths overlap."
   },
   "monthly": {
-    "enable": "Enable monthly notes",
+    "enable": "Monthly notes",
     "pathLabel": "Monthly notes path",
     "templateLabel": "Monthly template path",
     "pathHint": "You can use date template variables, e.g. /Daily Notes/{{now | date \"2006/01\"}}.",
-    "templateHint": "e.g. monthly-template.md — place this file under workspace/data/templates/. Leave empty to skip template rendering.",
+    "templateHint": "Use a path relative to data/templates/, e.g. monthly-template.md. Leave blank to skip.",
     "pathRequired": "Monthly notes path is required."
   },
   "yearly": {
-    "enable": "Enable yearly notes",
+    "enable": "Yearly notes",
     "pathLabel": "Yearly notes path",
     "templateLabel": "Yearly template path",
     "pathHint": "You can use date template variables, e.g. /Daily Notes/Yearly/{{now | date \"2006\"}}.",
-    "templateHint": "e.g. yearly-template.md — place this file under workspace/data/templates/. Leave empty to skip template rendering.",
+    "templateHint": "Use a path relative to data/templates/, e.g. yearly-template.md. Leave blank to skip.",
     "pathRequired": "Yearly notes path is required."
   }
 }

@@ -2,9 +2,8 @@
   <select
     class="b3-select"
     v-model="position"
-    style="width: 180px;"
-    :title="i18n.value?.position?.title || 'Position'"
-    :aria-label="i18n.value?.position?.title || 'Position'"
+    :title="i18n?.position?.title || 'Position'"
+    :aria-label="i18n?.position?.title || 'Position'"
   >
     <template v-for="{ value, text } in options" :key="value">
       <option :value="value">{{ text }}</option>
