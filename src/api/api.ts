@@ -14,6 +14,31 @@ export async function request(url: string, data?: any) {
   return response.code === 0 ? response.data : null;
 }
 
+type KernelResponse = IWebSocketData & { truncated?: boolean };
+
+class KernelError extends Error {
+  readonly code: number;
+  readonly msg: string;
+  readonly data: unknown;
+  readonly truncated: boolean;
+
+  constructor(url: string, response: KernelResponse) {
+    super(response.truncated ? `Incomplete query result from ${url}` : response.msg || `Request failed: ${url}`);
+    this.code = response.code;
+    this.msg = response.msg;
+    this.data = response.data;
+    this.truncated = response.truncated === true;
+  }
+}
+
+/** A failed or partial read must never authorize a write. Successful writes can return null. */
+export async function strictRequest<T>(url: string, data?: unknown): Promise<T> {
+  const response: KernelResponse = await fetchSyncPost(url, data);
+  if (!response || typeof response.code !== 'number') throw new Error(`Invalid response from ${url}`);
+  if (response.code !== 0 || response.truncated) throw new KernelError(url, response);
+  return response.data;
+}
+
 // **************************************** Noteboook ****************************************
 
 export async function lsNotebooks(): Promise<IReslsNotebooks> {
@@ -49,7 +74,7 @@ export async function removeNotebook(notebook: NotebookId) {
 export async function getNotebookConf(notebook: NotebookId): Promise<IResGetNotebookConf> {
   const data = { notebook: notebook };
   const url = '/api/notebook/getNotebookConf';
-  return request(url, data);
+  return strictRequest(url, data);
 }
 
 export async function setNotebookConf(notebook: NotebookId, conf: NotebookConf): Promise<NotebookConf> {
@@ -63,9 +88,9 @@ let structuredDocumentAddressingSupported: Promise<boolean> | undefined;
 
 async function supportsStructuredDocumentAddressing(): Promise<boolean> {
   if (!structuredDocumentAddressingSupported) {
-    structuredDocumentAddressingSupported = version().then(versionString => {
+    structuredDocumentAddressingSupported = strictRequest<string>('/api/system/version', {}).then(versionString => {
       const match = String(versionString || '').match(/^(\d+)\.(\d+)\.(\d+)(?:-alpha\.(\d+))?/i);
-      if (!match) return false;
+      if (!match) throw new Error('Cannot determine SiYuan document addressing support');
 
       const [, majorText, minorText, patchText, alphaText] = match;
       const actual = [Number(majorText), Number(minorText), Number(patchText)];
@@ -74,62 +99,168 @@ async function supportsStructuredDocumentAddressing(): Promise<boolean> {
         if (actual[index] !== required[index]) return actual[index] > required[index];
       }
 
-      // Legacy path addressing is unsupported starting with v3.8.9-alpha.7.
+      // v3.8.9-alpha.7 introduced notebooks that reject legacy path writes.
       if (alphaText !== undefined) return Number(alphaText) >= 7;
       return true;
-    }).catch(() => false);
+    }).catch(error => {
+      structuredDocumentAddressingSupported = undefined;
+      throw error;
+    });
   }
   return structuredDocumentAddressingSupported;
 }
 
-export async function createDocWithMd(notebook: NotebookId, path: string, markdown: string): Promise<DocumentId> {
-  const normalizedPath = String(path || '').replace(/\\/g, '/');
-  if (!(await supportsStructuredDocumentAddressing())) {
-    return request('/api/filetree/createDocWithMd', { notebook, path: normalizedPath, markdown });
-  }
+export function normalizeDocPath(path: string): string {
+  const parts = (path || '').split(/[\\/]/).map(part => part.trim()).filter(Boolean);
+  if (!parts.length) throw new Error('Document path must contain a title');
+  return '/' + parts.join('/');
+}
 
-  const parts = normalizedPath.split('/').map(part => part.trim()).filter(Boolean);
-  if (!parts.length) {
-    throw new Error('Document path must contain a title');
-  }
+type DocResult = { id: DocumentId; created: boolean };
+type NameCondition = { parentID: string | null; title: string; expectedID: string | null };
+type MissingDoc = {
+  index: number;
+  parentID: string | null;
+  expectedParentRevision: string;
+  nameConditions: NameCondition[];
+};
 
-  // Since v3.8.9-alpha.7, legacy path addressing is rejected. Create each
-  // missing path segment through the structured parent-ID endpoint instead.
-  let parentID: string | null = null;
-  let currentPath = '';
-  for (let index = 0; index < parts.length; index += 1) {
-    const title = parts[index];
-    currentPath += `/${title}`;
-    const safeNotebook = String(notebook).replace(/'/g, "''");
-    const safePath = currentPath.replace(/'/g, "''");
-    const existing = await request('/api/query/sql', {
-      stmt: `SELECT id FROM blocks WHERE type='d' AND box='${safeNotebook}' AND hpath='${safePath}' LIMIT 1`,
+async function resolveDocPath(notebook: NotebookId, segments: string[]): Promise<{ id: DocumentId } | MissingDoc> {
+  const result = await strictRequest<{
+    status: 'resolved' | 'missing' | 'ambiguous';
+    start: { id: null; revision: string };
+    resolved: { id: string; revision: string } | null;
+    nextIndex: number;
+    nameConditions: NameCondition[];
+  }>('/api/filetree/resolveDocPath', { notebook, start: { kind: 'root' }, segments });
+  if (result?.status === 'ambiguous') throw new Error('Document path is ambiguous');
+  if (result?.status === 'resolved' && result.resolved?.id) return { id: result.resolved.id };
+  if (result?.status !== 'missing') throw new Error('Invalid document path resolution');
+
+  const { nextIndex: index, resolved, start, nameConditions } = result;
+  const parent = resolved ?? start;
+  if (!Number.isInteger(index) || index < 0 || index >= segments.length || !parent?.revision) {
+    throw new Error('Invalid missing document path');
+  }
+  if (index === 0 ? parent.id !== null : !resolved?.id) throw new Error('Invalid document parent');
+  const missing = nameConditions?.[index];
+  if (missing?.parentID !== parent.id || missing.title !== segments[index] || missing.expectedID !== null) {
+    throw new Error('Invalid document name conditions');
+  }
+  return { index, parentID: parent.id, expectedParentRevision: parent.revision, nameConditions };
+}
+
+async function findLegacyDoc(notebook: NotebookId, path: string): Promise<DocumentId | undefined> {
+  const safeNotebook = notebook.replace(/'/g, "''");
+  const safePath = path.replace(/'/g, "''");
+  const rows = await sql(
+    `SELECT id FROM blocks WHERE type='d' AND box='${safeNotebook}' AND hpath='${safePath}' LIMIT 2`
+  );
+  if (rows.length > 1) throw new Error('Document path is ambiguous');
+  if (rows.length && !rows[0]?.id) throw new Error('Missing document ID');
+  return rows[0]?.id;
+}
+
+export async function findDocByPath(notebook: NotebookId, path: string): Promise<DocumentId | undefined> {
+  const normalized = normalizeDocPath(path);
+  if (!(await supportsStructuredDocumentAddressing())) return findLegacyDoc(notebook, normalized);
+  const result = await resolveDocPath(notebook, normalized.slice(1).split('/'));
+  return 'id' in result ? result.id : undefined;
+}
+
+const pendingDocs = new Map<string, Promise<DocResult>>();
+
+async function shareCreation(key: string, create: () => Promise<DocResult>): Promise<DocResult> {
+  const pending = pendingDocs.get(key);
+  if (pending) return { id: (await pending).id, created: false };
+  const operation = create();
+  pendingDocs.set(key, operation);
+  try {
+    return await operation;
+  } finally {
+    pendingDocs.delete(key);
+  }
+}
+
+async function createByParent(
+  notebook: NotebookId, target: MissingDoc, title: string, markdown: string
+): Promise<DocResult> {
+  const { parentID, expectedParentRevision, nameConditions } = target;
+  const id = window.Lute.NewNodeID();
+  try {
+    type CreatedDoc = string | { id?: string; document?: { id: string } };
+    const created = await strictRequest<CreatedDoc>('/api/filetree/createDocByParent', {
+      notebook, parentID, id, title: { format: 'plain', text: title }, markdown,
+      expectedParentRevision, nameConditions,
     });
-    if (Array.isArray(existing) && existing[0]?.id) {
-      parentID = existing[0].id;
-      continue;
+    const createdID = typeof created === 'string' ? created : created?.id ?? created?.document?.id;
+    if (createdID !== id) throw new Error('Unconfirmed document creation');
+  } catch (error) {
+    // A timeout or a post-commit failure may leave a saved document. Never
+    // repeat the write with another ID. Metadata alone cannot verify a body.
+    if (markdown) throw error;
+    if (error instanceof KernelError) {
+      const failure = error.data as { commitState?: string } | null;
+      if (failure?.commitState !== 'committed' && failure?.commitState !== 'unknown') throw error;
     }
-
-    const data = {
-      notebook,
-      parentID,
-      id: window.Lute.NewNodeID(),
-      title: { format: 'plain', text: title },
-      markdown: index === parts.length - 1 ? markdown : '',
-    };
-    const created = await request('/api/filetree/createDocByParent', data);
-    const createdID = typeof created === 'string' ? created : created?.id || created?.document?.id;
-    if (createdID) {
-      parentID = createdID;
-      continue;
+    type SavedDoc = { notebook: string; id: string; parentID: string | null; title: { text: string } };
+    const check = await strictRequest<{ documents: SavedDoc[] }>('/api/filetree/getDocPaths', {
+      notebook, ids: [id],
+    }).catch(() => null);
+    const doc = check?.documents?.[0];
+    if (doc?.id !== id || doc.notebook !== notebook || doc.parentID !== parentID || doc.title?.text !== title) {
+      throw error;
     }
-
-    // Keep compatibility with kernels predating structured document addressing.
-    const legacy = await request('/api/filetree/createDocWithMd', { notebook, path: normalizedPath, markdown });
-    if (legacy) return legacy;
-    throw new Error('Failed to create document');
   }
-  return parentID as DocumentId;
+  return { id, created: true };
+}
+
+export async function createOrFindDoc(notebook: NotebookId, path: string, markdown: string): Promise<DocResult> {
+  const normalized = normalizeDocPath(path);
+  if (!(await supportsStructuredDocumentAddressing())) {
+    return shareCreation(JSON.stringify([notebook, normalized]), async () => {
+      const existing = await findLegacyDoc(notebook, normalized);
+      if (existing) return { id: existing, created: false };
+      const id = await strictRequest<string>('/api/filetree/createDocWithMd', { notebook, path: normalized, markdown });
+      if (typeof id !== 'string' || !id) throw new Error('Missing document ID');
+      return { id, created: true };
+    });
+  }
+
+  // Re-resolve after each missing ancestor to obtain fresh revisions and
+  // name conditions. Concurrent sibling notes may need the same parent.
+  const segments = normalized.slice(1).split('/');
+  let target = await resolveDocPath(notebook, segments);
+  let replans = 0;
+  while ('index' in target) {
+    const missing = target;
+    const title = segments[missing.index];
+    const key = JSON.stringify([notebook, missing.parentID, title]);
+    const isLeaf = missing.index === segments.length - 1;
+    try {
+      const doc = await shareCreation(key, () => createByParent(notebook, missing, title, isLeaf ? markdown : ''));
+      if (isLeaf) return doc;
+    } catch (error) {
+      // Another writer may have created this segment since resolveDocPath.
+      if (!(error instanceof KernelError)) throw error;
+      const failure = error.data as { reason?: string; commitState?: string } | null;
+      if (failure?.reason !== 'planChanged' || failure.commitState !== 'none' || replans >= 2) throw error;
+      // A sibling write can change the parent revision without advancing
+      // nextIndex. Only a confirmed uncommitted plan may be recomputed.
+      replans++;
+      target = await resolveDocPath(notebook, segments);
+      continue;
+    }
+    target = await resolveDocPath(notebook, segments);
+    if ('index' in target && target.index <= missing.index) {
+      throw new Error('Document path changed during creation');
+    }
+  }
+  return { id: target.id, created: false };
+}
+
+export async function createDocWithMd(notebook: NotebookId, path: string, markdown: string): Promise<DocumentId> {
+  return (await createOrFindDoc(notebook, path, markdown)).id;
 }
 
 export async function renameDoc(notebook: NotebookId, path: string, title: string): Promise<DocumentId> {
@@ -221,7 +352,7 @@ export async function prependBlock(
     parentID: parentID,
   };
   const url = '/api/block/prependBlock';
-  return request(url, payload);
+  return strictRequest(url, payload);
 }
 
 export async function appendBlock(
@@ -303,7 +434,7 @@ export async function setBlockAttrs(id: BlockId, attrs: { [key: string]: string 
     attrs: attrs,
   };
   const url = '/api/attr/setBlockAttrs';
-  return request(url, data);
+  return strictRequest(url, data);
 }
 
 export async function getBlockAttrs(id: BlockId): Promise<{ [key: string]: string }> {
@@ -311,15 +442,18 @@ export async function getBlockAttrs(id: BlockId): Promise<{ [key: string]: strin
     id: id,
   };
   const url = '/api/attr/getBlockAttrs';
-  return request(url, data);
+  const attrs = await strictRequest<Record<string, string>>(url, data);
+  if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs)) throw new Error('Invalid block attributes');
+  return attrs;
 }
 
 // **************************************** SQL ****************************************
 
-export async function sql(sql: string): Promise<Block[] | []> {
-  const sqldata = { stmt: sql };
-  const url = '/api/query/sql';
-  return request(url, sqldata);
+export async function sql<T = Block>(stmt: string): Promise<T[]> {
+  const rows = await strictRequest<T[] | null>('/api/query/sql', { stmt });
+  if (rows === null) return [];
+  if (!Array.isArray(rows)) throw new Error('Invalid SQL result');
+  return rows;
 }
 
 export async function getBlockByID(blockId: string): Promise<Block> {
@@ -337,12 +471,16 @@ export async function render(id: DocumentId, path: string): Promise<IResGetTempl
     path: path,
   };
   const url = '/api/template/render';
-  return request(url, data);
+  const result = await strictRequest<IResGetTemplates>(url, data);
+  if (typeof result?.content !== 'string') throw new Error('Invalid template result');
+  return result;
 }
 
 export async function renderSprig(template: string): Promise<string> {
   const url = '/api/template/renderSprig';
-  return request(url, { template: template });
+  const result = await strictRequest<string>(url, { template });
+  if (typeof result !== 'string') throw new Error('Invalid template path');
+  return result;
 }
 
 // **************************************** File ****************************************
@@ -430,7 +568,7 @@ export async function exportMdContent(id: DocumentId): Promise<IResExportMdConte
     id: id,
   };
   const url = '/api/export/exportMdContent';
-  return request(url, data);
+  return strictRequest(url, data);
 }
 
 export async function exportResources(paths: string[], name: string): Promise<IResExportResources> {

@@ -1,26 +1,14 @@
 import dayjs, { type Dayjs, type ConfigType } from 'dayjs';
 
-/**
- * Calendar week number used by this plugin (same algorithm as Calendar.vue).
- * Uses the last day of the week that contains `date`, based on weekStart
- * (0 = Sunday … 6 = Saturday), then ceil(dayOfYear / 7).
- */
-export function getCalendarWeekNum(
-  date: ConfigType,
-  weekStart: number = 1
-): number {
+export function startOfWeek(date: ConfigType, weekStart = 1): Dayjs {
   const d = dayjs(date);
   const start = ((Number(weekStart) % 7) + 7) % 7;
+  return d.subtract((d.day() - start + 7) % 7, 'day').startOf('day');
+}
 
-  // Align to the start of the week containing `date`, then take the week end.
-  const dayOfWeek = d.day(); // 0-6 Sun-Sat
-  const daysFromStart = (dayOfWeek - start + 7) % 7;
-  const weekStartDate = d.subtract(daysFromStart, 'day').startOf('day');
-  const weekEndDay: Dayjs = weekStartDate.add(6, 'day');
-
-  const yearStart = weekEndDay.startOf('year');
-  const dayOfYear = weekEndDay.diff(yearStart, 'day') + 1;
-  return Math.ceil(dayOfYear / 7);
+// The week containing January 1 belongs to the new calendar year.
+export function getCalendarWeekNum(date: ConfigType, weekStart = 1): number {
+  return getWeekInfo(date, 'calendar', weekStart).week;
 }
 
 export type WeekRule = 'calendar' | 'iso';
@@ -45,7 +33,7 @@ export function getIsoWeekNum(date: ConfigType): { year: number; week: number } 
 
 /**
  * Week number under the active rule.
- * - 'calendar': year = calendar year of `date`, week = getCalendarWeekNum.
+ * - 'calendar': both year and number come from the last day of the week.
  * - 'iso': ISO 8601 year + week of the week containing `date`.
  */
 export function getWeekInfo(
@@ -53,11 +41,11 @@ export function getWeekInfo(
   rule: WeekRule,
   weekStart: number = 1
 ): { year: number; week: number } {
-  const d = dayjs(date);
   if (rule === 'iso') {
-    return getIsoWeekNum(d);
+    return getIsoWeekNum(date);
   }
-  return { year: d.year(), week: getCalendarWeekNum(d, weekStart) };
+  const end = startOfWeek(date, weekStart).add(6, 'day');
+  return { year: end.year(), week: Math.floor(end.diff(end.startOf('year'), 'day') / 7) + 1 };
 }
 
 /**
@@ -67,10 +55,6 @@ export function getWeekInfo(
  * keep the same key even if the display numbering rule changes.
  */
 export function getWeekIsoKey(date: ConfigType, weekStart: number = 1): string {
-  const d = dayjs(date);
-  const start = ((Number(weekStart) % 7) + 7) % 7;
-  const daysFromStart = (d.day() - start + 7) % 7;
-  const rep = d.subtract(daysFromStart, 'day').add(3, 'day');
-  const iso = getIsoWeekNum(rep);
+  const iso = getIsoWeekNum(startOfWeek(date, weekStart).add(3, 'day'));
   return `${iso.year}${String(iso.week).padStart(2, '0')}`;
 }

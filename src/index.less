@@ -16,13 +16,6 @@
 @import '@arco-design/web-vue/es/scrollbar/style/index.css';
 @import '@arco-design/web-vue/es/select/style/index.css';
 
-// Date-Picker
-@import '@arco-design/web-vue/es/_components/picker/style/index.css';
-@import '@arco-design/web-vue/es/time-picker/style/index.css';
-@import '@arco-design/web-vue/es/button/style/index.css';
-@import '@arco-design/web-vue/es/link/style/index.css';
-@import '@arco-design/web-vue/es/date-picker/style/index.css';
-
 // tabs
 @import '@arco-design/web-vue/es/tabs/style/index.css';
 
@@ -45,8 +38,7 @@
     }
   }
 
-  .arco-select-view-single,
-  .arco-picker-week-list {
+  .arco-select-view-single {
     box-sizing: border-box !important;
   }
 }
@@ -90,51 +82,6 @@
   // }
 }
 
-.arco-picker-cell {
-  .arco-picker-date-value {
-    border: 1.4px solid transparent;
-    border-radius: var(--border-radius-medium);
-  }
-
-  // 非选中日期
-  &:not(.arco-picker-cell-selected) {
-    .arco-picker-date-value:hover {
-      background-color: transparent !important;
-    }
-
-    // 当月日期
-    &.arco-picker-cell-in-view {
-      .arco-picker-date-value:hover {
-        border-color: rgb(var(--primary-6));
-      }
-
-      .exist {
-        color: rgb(var(--primary-6)) !important;
-        background-color: var(--color-primary-light-2);
-
-        &:hover {
-          background-color: var(--color-primary-light-2) !important;
-        }
-      }
-    }
-
-    // 非当月日期
-    &:not(.arco-picker-cell-in-view) {
-      .arco-picker-date-value:hover {
-        border-color: var(--color-neutral-3);
-      }
-
-      .exist {
-        background-color: var(--color-fill-2);
-
-        &:hover {
-          background-color: var(--color-fill-2) !important;
-        }
-      }
-    }
-  }
-}
-
 /* Settings dialog: edge-to-edge panel (no b3-dialog__content padding frame) */
 .b3-dialog__container.calendar-setting-dialog {
   overflow: hidden !important;
@@ -171,8 +118,4 @@
 
 .arco-select-option {
   border-radius: var(--border-radius-medium);
-}
-
-.arco-picker-footer-now-wrapper {
-  display: none;
 }

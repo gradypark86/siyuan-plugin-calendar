@@ -27,6 +27,7 @@ interface Notebook {
 interface NotebookConf {
   name: string;
   dailyNoteSavePath: string;
+  dailyNoteTarget?: { version: number } | null;
   dailyNoteTemplatePath: string;
   closed?: boolean;
   refCreateSavePath?: string;

@@ -1,12 +1,12 @@
 <template>
-  <div ref="panelRootRef" class="calendar-panel-root" @mousedown.stop @click.stop @wheel.stop>
+  <div class="calendar-panel-root" @mousedown.stop @click.stop @wheel.stop>
     <a-config-provider :locale="configLocale">
       <a-tabs style="width: 100%">
         <template #extra>
           <div style="display:flex; gap:8px; align-items:center;">
             <a-select
               v-model="selectNotebookId"
-              :options="cusNotebooks"
+              :options="notebooks"
               :field-names="{ value: 'id', label: 'name' }"
               :style="{ width: '160px', marginRight: '5px' }"
               :placeholder="i18n.placeholder"
@@ -20,82 +20,46 @@
         </template>
         <a-tab-pane key="1">
           <template #title> {{ i18n.tabName }} </template>
-          <CalendarView :notebook="selectNotebook" />
+          <CalendarView :notebook="currentNotebook" />
         </a-tab-pane>
-        <!-- <a-tab-pane key="2">
-          </a-tab-pane> -->
       </a-tabs>
     </a-config-provider>
   </div>
 </template>
 
 <script lang="ts" setup>
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { Constants, showMessage } from 'siyuan';
 import CalendarView from '@/components/CalendarView.vue';
-import { Constants } from 'siyuan';
-import { lsNotebooks, request, pushErrMsg } from '@/api/api';
+import { lsNotebooks, strictRequest } from '@/api/api';
 import { useLocale, formatMsg } from '@/hooks/useLocale';
-import { eventBus, i18n, weekStart, currentNotebook } from '@/hooks/useSiYuan';
+import {
+  eventBus, i18n, weekStart, currentNotebook, weeklyEnabled, weeklyPath,
+  autoCreateWeeklyForced, effectiveWeekRule, dayRolloverHour, dayRolloverMinute,
+} from '@/hooks/useSiYuan';
 import { CusNotebook } from '@/utils/notebook';
+import { getEffectiveToday } from '@/utils/dayRollover';
 import { refreshSql } from './api/utils';
 
-const { locale, localeType } = useLocale();
-
-const configLocale = computed(() => {
-  try {
-    const base = locale.value || {};
-    return Object.assign({}, base, { weekStart: Number(weekStart.value) });
-  } catch (e) {
-    return locale.value;
-  }
-});
-
-// Ensure dayjs global locale weekStart is updated so calendar components honor it
-import dayjs from 'dayjs';
-function updateDayjsLocale() {
-  try {
-    const raw = (localeType.value || 'zh_CN').replace('_', '-').toLowerCase();
-    const keys = [raw, raw.split('-')[0]];
-    const d = dayjs as any;
-    if (d.Ls) {
-      for (const k of keys) {
-        if (d.Ls[k]) {
-          const updated = Object.assign({}, d.Ls[k], { weekStart: Number(weekStart.value) });
-          d.locale(updated);
-          break;
-        }
-      }
-    }
-  } catch (e) {
-    // ignore
-  }
-}
-
-watch([() => weekStart.value, () => localeType.value], updateDayjsLocale);
-
-// run once on mount to ensure correct weekStart initially
-updateDayjsLocale();
-
-// 获取笔记本列表
-const cusNotebooks = ref<CusNotebook[]>([]);
-const selectNotebookId = ref<NotebookId | undefined>(undefined);
-const selectNotebook = computed(() => cusNotebooks.value.find(book => book.id === selectNotebookId.value));
-
-// Sync selectNotebook to global state so other components (e.g. settings panel) can access it
-watch(selectNotebook, (nb) => {
-  currentNotebook.value = nb;
-}, { immediate: true });
-
-const panelRootRef = ref<HTMLElement | null>(null);
-const dropdownWheelCleanupFns: Array<() => void> = [];
+const { locale } = useLocale();
+const configLocale = computed(() => ({ ...locale.value, weekStart: weekStart.value }));
+const notebooks = shallowRef<Notebook[]>([]);
+const selectNotebookId = ref<NotebookId>();
+const selectedBook = computed(() => notebooks.value.find(book => book.id === selectNotebookId.value));
+type NotebookStorage = { 'local-dailynoteid'?: NotebookId };
+let savedNotebookId: NotebookId | undefined;
+let storageWrite = Promise.resolve();
+let cleanupDropdown: (() => void) | undefined;
+let dropdownVisible = false;
 let initToken = 0;
 let disposed = false;
 
 function bindNotebookDropdownWheelFix() {
+  if (disposed || !dropdownVisible || cleanupDropdown) return;
   const dropdowns = document.querySelectorAll('.arco-select-dropdown');
   if (!dropdowns.length) return;
 
   const dropdown = dropdowns[dropdowns.length - 1] as HTMLElement;
-  if ((dropdown as any).__wheelFixed) return;
 
   const stopBubbleHandler = (e: Event) => {
     e.stopPropagation();
@@ -121,81 +85,113 @@ function bindNotebookDropdownWheelFix() {
   dropdown.addEventListener('mousedown', stopBubbleHandler);
   dropdown.addEventListener('click', stopBubbleHandler);
   dropdown.addEventListener('wheel', wheelHandler, { passive: false });
-  (dropdown as any).__wheelFixed = true;
-  dropdownWheelCleanupFns.push(() => {
+  cleanupDropdown = () => {
     dropdown.removeEventListener('mousedown', stopBubbleHandler);
     dropdown.removeEventListener('click', stopBubbleHandler);
     dropdown.removeEventListener('wheel', wheelHandler);
-    delete (dropdown as any).__wheelFixed;
-  });
+    cleanupDropdown = undefined;
+  };
 }
 
 function handleNotebookDropdownVisibleChange(visible: boolean) {
-  if (!visible) return;
-  nextTick(() => bindNotebookDropdownWheelFix());
+  dropdownVisible = visible;
+  if (visible) nextTick(bindNotebookDropdownWheelFix);
+  else cleanupDropdown?.();
 }
 
 async function init() {
   const token = ++initToken;
-  const [nbRes, storage] = await Promise.all([
+  const [list, storage] = await Promise.allSettled([
     lsNotebooks(),
-    request('/api/storage/getLocalStorage'),
+    strictRequest<NotebookStorage | null>('/api/storage/getLocalStorage'),
   ]);
-  const notebooks = nbRes?.notebooks ?? [];
-  const books = notebooks.filter((book: Notebook) => !book.closed);
-  const loadedNotebooks = await Promise.all(books.map(book => CusNotebook.build(book)));
   if (disposed || token !== initToken) return;
 
-  cusNotebooks.value = loadedNotebooks;
-  if (loadedNotebooks.some(book => book.id === storage['local-dailynoteid'])) {
-    selectNotebookId.value = storage['local-dailynoteid'];
-  } else {
-    selectNotebookId.value = undefined;
-  }
-}
-void init();
-
-const mainEventBus = eventBus.value;
-const wsMainHandler = async ({ detail }: CustomEvent<any>) => {
-  const { cmd } = detail;
-  if (['createnotebook', 'mount', 'unmount'].includes(cmd)) {
-    await refreshSql();
-    await init();
-  }
-};
-mainEventBus?.on('ws-main', wsMainHandler);
-
-watch(selectNotebookId, async bookId => {
-  if (!bookId) {
-    await pushErrMsg(formatMsg('notNoteBook'));
+  if (list.status === 'rejected' || !Array.isArray(list.value?.notebooks)) {
+    showMessage(formatMsg('notNoteBook'), 5000, 'error');
     return;
   }
-  const storage = await request('/api/storage/getLocalStorage');
-  if (bookId !== storage['local-dailynoteid']) {
-    await request('/api/storage/setLocalStorageVal', {
+  savedNotebookId = storage.status === 'fulfilled' ? storage.value?.['local-dailynoteid'] : undefined;
+  const available = list.value.notebooks.filter(book => !book.closed);
+  const selected = available.find(book => book.id === selectNotebookId.value)
+    ?? available.find(book => book.id === savedNotebookId);
+  notebooks.value = available;
+  selectNotebookId.value = selected?.id;
+}
+
+// Serialize changes to SiYuan's shared daily-note notebook, including A → B → A.
+function rememberNotebook(bookId: NotebookId) {
+  storageWrite = storageWrite.then(async () => {
+    if (bookId !== selectNotebookId.value || bookId === savedNotebookId) return;
+    await strictRequest<void>('/api/storage/setLocalStorageVal', {
       app: Constants.SIYUAN_APPID,
       key: 'local-dailynoteid',
       val: bookId,
     });
+    savedNotebookId = bookId;
+  }).catch(error => {
+    console.warn('[calendar] failed to save the selected notebook', error);
+  });
+}
+
+watch(selectedBook, async (book, _, onCleanup) => {
+  currentNotebook.value = undefined;
+  if (!book) return;
+
+  let cancelled = false;
+  onCleanup(() => { cancelled = true; });
+  try {
+    const notebook = await CusNotebook.build(book);
+    if (cancelled || selectedBook.value !== book) return;
+    currentNotebook.value = notebook;
+    rememberNotebook(book.id);
+  } catch (error) {
+    if (cancelled || selectedBook.value !== book) return;
+    selectNotebookId.value = undefined;
+    console.error('[calendar] failed to load the selected notebook', error);
+    showMessage(formatMsg('notNoteBook'), 5000, 'error');
   }
 });
 
-watch(selectNotebook, async notebook => {
-  if (notebook) {
-    await notebook.refreshWeeklyPathOverlap(new Date());
-  }
-});
+watch(
+  [currentNotebook, weeklyEnabled, weeklyPath, weekStart, effectiveWeekRule, dayRolloverHour, dayRolloverMinute],
+  ([notebook, enabled, path], _, onCleanup) => {
+    autoCreateWeeklyForced.value = false;
+    if (!notebook || !enabled || !path.trim()) return;
 
-// weekStart is managed by plugin settings; no local storage writes here.
+    // Path edits arrive on each keystroke. Discard results from previous edits or notebooks.
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const forced = await notebook.refreshWeeklyPathOverlap(getEffectiveToday());
+        if (!cancelled && currentNotebook.value === notebook) autoCreateWeeklyForced.value = forced;
+      } catch (error) {
+        if (!cancelled) console.warn('[calendar] failed to compare weekly and daily paths', error);
+      }
+    }, 200);
+    onCleanup(() => {
+      cancelled = true;
+      clearTimeout(timer);
+    });
+  }
+);
+
+void init();
+const mainEventBus = eventBus.value;
+const wsMainHandler = async ({ detail }: CustomEvent<{ cmd: string }>) => {
+  if (['createnotebook', 'mount', 'unmount'].includes(detail?.cmd)) {
+    await refreshSql().catch(error => console.warn('[calendar] failed to flush the notebook index', error));
+    if (!disposed) await init();
+  }
+};
+mainEventBus?.on('ws-main', wsMainHandler);
 
 onBeforeUnmount(() => {
   disposed = true;
-  initToken += 1;
   mainEventBus?.off('ws-main', wsMainHandler);
-  for (const cleanup of dropdownWheelCleanupFns) {
-    cleanup();
-  }
-  dropdownWheelCleanupFns.length = 0;
+  cleanupDropdown?.();
+  currentNotebook.value = undefined;
+  autoCreateWeeklyForced.value = false;
 });
 </script>
 

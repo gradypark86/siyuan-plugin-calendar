@@ -6,6 +6,9 @@
     "begin": "[Plugin de Calendário]",
     "notNoteBook": "Falha ao obter o caderno atual, defina-o manualmente",
     "refreshing": "A atualizar, aguarde",
+    "loadNotesFailed": "Não foi possível carregar as notas do calendário. Atualize a vista e tente novamente.",
+    "saveSettingsFailed": "Não foi possível guardar as definições do calendário. Tente novamente.",
+    "reloadFailed": "Definições guardadas. Recarregue o SiYuan para mover o calendário.",
     "weeklyPathNotSet": "Erro: o caminho das notas semanais não está definido.",
     "confirmCreateDailyNote": "A nota diária não existe. Criar?",
     "failedToCreateWeeklyNote": "Falha ao abrir/criar a nota semanal",
@@ -40,9 +43,11 @@
   },
   "backfillAttrs": {
     "title": "Backfill periodic note attributes",
-    "hint": "Periodic notes created after v0.5.0 already have document attributes automatically. Only notes created before v0.5.0 need backfilling. This scans the weekly/monthly/yearly notes in the current notebook and adds missing attributes, so the calendar can still find them even if you change their storage paths later.",
+    "hint": "Scan this notebook for weekly, monthly and yearly notes with missing attributes. Review the scan before adding attributes so Calendar can find renamed or moved notes.",
     "button": "Backfill Now",
     "processing": "Processing...",
+    "summary": "Updated {total} notes, skipped {skipped} and failed to update {failed}.",
+    "confirm": "Add attributes to {total} notes and skip {skipped}?",
     "success": "Backfilled {total} notes: {weekly} weekly, {monthly} monthly, {yearly} yearly.",
     "nothingToBackfill": "All periodic notes already have attributes. Nothing to backfill.",
     "error": "Failed to backfill attributes. Check console for details.",
@@ -74,9 +79,9 @@
   },
   "autoCreateWeekly": {
     "title": "Criar nota semanal automaticamente",
-    "hint": "Ao criar uma nota diária, cria a nota da semana atual se ela não existir."
+    "hint": "Ao criar uma nota diária, cria a nota da semana atual se ela não existir.",
+    "forcedHint": "Obrigatório porque o caminho da nota semanal contém o caminho da nota diária."
   },
-  "autoCreateWeekly": { "forcedHint": "Obrigatório porque o caminho da nota semanal contém o caminho da nota diária." },
   "monthly": {
     "enable": "Ativar notas mensais",
     "pathLabel": "Caminho das notas mensais",

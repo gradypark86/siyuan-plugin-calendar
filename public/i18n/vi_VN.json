@@ -6,6 +6,9 @@
     "begin": "[Plugin Lịch]",
     "notNoteBook": "Không lấy được sổ tay hiện tại, vui lòng thiết lập thủ công",
     "refreshing": "Đang làm mới, vui lòng chờ",
+    "loadNotesFailed": "Không thể tải ghi chú lịch. Hãy làm mới rồi thử lại.",
+    "saveSettingsFailed": "Không thể lưu cài đặt lịch. Vui lòng thử lại.",
+    "reloadFailed": "Đã lưu cài đặt. Hãy tải lại SiYuan để di chuyển lịch.",
     "weeklyPathNotSet": "Lỗi: chưa thiết lập đường dẫn ghi chú tuần.",
     "confirmCreateDailyNote": "Ghi chú hàng ngày không tồn tại. Tạo?",
     "failedToCreateWeeklyNote": "Mở/tạo ghi chú tuần thất bại",
@@ -40,9 +43,11 @@
   },
   "backfillAttrs": {
     "title": "Backfill periodic note attributes",
-    "hint": "Periodic notes created after v0.5.0 already have document attributes automatically. Only notes created before v0.5.0 need backfilling. This scans the weekly/monthly/yearly notes in the current notebook and adds missing attributes, so the calendar can still find them even if you change their storage paths later.",
+    "hint": "Scan this notebook for weekly, monthly and yearly notes with missing attributes. Review the scan before adding attributes so Calendar can find renamed or moved notes.",
     "button": "Backfill Now",
     "processing": "Processing...",
+    "summary": "Updated {total} notes, skipped {skipped} and failed to update {failed}.",
+    "confirm": "Add attributes to {total} notes and skip {skipped}?",
     "success": "Backfilled {total} notes: {weekly} weekly, {monthly} monthly, {yearly} yearly.",
     "nothingToBackfill": "All periodic notes already have attributes. Nothing to backfill.",
     "error": "Failed to backfill attributes. Check console for details.",
@@ -74,9 +79,9 @@
   },
   "autoCreateWeekly": {
     "title": "Tự động tạo ghi chú hàng tuần",
-    "hint": "Khi tạo ghi chú hằng ngày, tự động tạo ghi chú của tuần hiện tại nếu chưa tồn tại."
+    "hint": "Khi tạo ghi chú hằng ngày, tự động tạo ghi chú của tuần hiện tại nếu chưa tồn tại.",
+    "forcedHint": "Bắt buộc vì đường dẫn ghi chú tuần chứa đường dẫn ghi chú ngày."
   },
-  "autoCreateWeekly": { "forcedHint": "Bắt buộc vì đường dẫn ghi chú tuần chứa đường dẫn ghi chú ngày." },
   "monthly": {
     "enable": "Bật ghi chú tháng",
     "pathLabel": "Đường dẫn ghi chú tháng",

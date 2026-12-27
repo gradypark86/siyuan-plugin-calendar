@@ -6,6 +6,9 @@
     "begin": "[Plugin Calendario]",
     "notNoteBook": "Impossibile ottenere il notebook corrente, impostalo manualmente",
     "refreshing": "Aggiornamento in corso, attendere",
+    "loadNotesFailed": "Impossibile caricare le note del calendario. Aggiorna la vista e riprova.",
+    "saveSettingsFailed": "Impossibile salvare le impostazioni del calendario. Riprova.",
+    "reloadFailed": "Impostazioni salvate. Ricarica SiYuan per spostare il calendario.",
     "weeklyPathNotSet": "Errore: il percorso delle note settimanali non è impostato.",
     "confirmCreateDailyNote": "La nota giornaliera non esiste. Crearla?",
     "failedToCreateWeeklyNote": "Apertura/creazione della nota settimanale non riuscita",
@@ -40,9 +43,11 @@
   },
   "backfillAttrs": {
     "title": "Backfill periodic note attributes",
-    "hint": "Periodic notes created after v0.5.0 already have document attributes automatically. Only notes created before v0.5.0 need backfilling. This scans the weekly/monthly/yearly notes in the current notebook and adds missing attributes, so the calendar can still find them even if you change their storage paths later.",
+    "hint": "Scan this notebook for weekly, monthly and yearly notes with missing attributes. Review the scan before adding attributes so Calendar can find renamed or moved notes.",
     "button": "Backfill Now",
     "processing": "Processing...",
+    "summary": "Updated {total} notes, skipped {skipped} and failed to update {failed}.",
+    "confirm": "Add attributes to {total} notes and skip {skipped}?",
     "success": "Backfilled {total} notes: {weekly} weekly, {monthly} monthly, {yearly} yearly.",
     "nothingToBackfill": "All periodic notes already have attributes. Nothing to backfill.",
     "error": "Failed to backfill attributes. Check console for details.",
@@ -74,9 +79,9 @@
   },
   "autoCreateWeekly": {
     "title": "Crea automaticamente la nota settimanale",
-    "hint": "Quando crei una nota giornaliera, crea la nota della settimana corrente se non esiste."
+    "hint": "Quando crei una nota giornaliera, crea la nota della settimana corrente se non esiste.",
+    "forcedHint": "Obbligatorio perché il percorso della nota settimanale contiene quello della nota giornaliera."
   },
-  "autoCreateWeekly": { "forcedHint": "Obbligatorio perché il percorso della nota settimanale contiene quello della nota giornaliera." },
   "monthly": {
     "enable": "Abilita note mensili",
     "pathLabel": "Percorso note mensili",

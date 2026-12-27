@@ -12,7 +12,7 @@
             :class="{ 'path-required': weeklyPathInvalid }"
             v-model="weeklyPath"
             :disabled="!weeklyEnabled"
-            placeholder="/Daily Notes/{{now | date '2006/01'}}/{{now | date '2006'}}-W{{weekly}}"
+            placeholder='/Daily Notes/{{now | date "2006/01"}}/{{now | date "2006"}}-W{{weekly}}'
           />
           <div class="required-tip" v-if="weeklyPathInvalid">{{ i18n.weekly?.pathRequired || 'Weekly notes path is required.' }}</div>
         </div>
@@ -43,7 +43,7 @@
             :class="{ 'path-required': monthlyPathInvalid }"
             v-model="monthlyPath"
             :disabled="!monthlyEnabled"
-            placeholder="/Daily Notes/Monthly/{{now | date '2006/01'}}/{{now | date '2006-01'}}"
+            placeholder='/Daily Notes/Monthly/{{now | date "2006/01"}}/{{now | date "2006-01"}}'
           />
           <div class="required-tip" v-if="monthlyPathInvalid">{{ i18n.monthly?.pathRequired || 'Monthly notes path is required.' }}</div>
         </div>
@@ -74,7 +74,7 @@
             :class="{ 'path-required': yearlyPathInvalid }"
             v-model="yearlyPath"
             :disabled="!yearlyEnabled"
-            placeholder="/Daily Notes/Yearly/{{now | date '2006'}}"
+            placeholder='/Daily Notes/Yearly/{{now | date "2006"}}'
           />
           <div class="required-tip" v-if="yearlyPathInvalid">{{ i18n.yearly?.pathRequired || 'Yearly notes path is required.' }}</div>
         </div>

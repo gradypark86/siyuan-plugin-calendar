@@ -6,6 +6,9 @@
     "begin": "[ปลั๊กอินปฏิทิน]",
     "notNoteBook": "ไม่สามารถดึงสมุดบันทึกปัจจุบันได้ โปรดตั้งค่าด้วยตนเอง",
     "refreshing": "กำลังรีเฟรช โปรดรอสักครู่",
+    "loadNotesFailed": "โหลดบันทึกปฏิทินไม่สำเร็จ โปรดรีเฟรชแล้วลองอีกครั้ง",
+    "saveSettingsFailed": "บันทึกการตั้งค่าปฏิทินไม่สำเร็จ โปรดลองอีกครั้ง",
+    "reloadFailed": "บันทึกการตั้งค่าแล้ว โปรดโหลด SiYuan ใหม่เพื่อย้ายตำแหน่งปฏิทิน",
     "weeklyPathNotSet": "ข้อผิดพลาด: ยังไม่ได้ตั้งค่าเส้นทางบันทึกรายสัปดาห์",
     "confirmCreateDailyNote": "ยังไม่มีบันทึกรายวัน สร้างหรือไม่?",
     "failedToCreateWeeklyNote": "เปิด/สร้างบันทึกรายสัปดาห์ไม่สำเร็จ",
@@ -40,9 +43,11 @@
   },
   "backfillAttrs": {
     "title": "Backfill periodic note attributes",
-    "hint": "Periodic notes created after v0.5.0 already have document attributes automatically. Only notes created before v0.5.0 need backfilling. This scans the weekly/monthly/yearly notes in the current notebook and adds missing attributes, so the calendar can still find them even if you change their storage paths later.",
+    "hint": "Scan this notebook for weekly, monthly and yearly notes with missing attributes. Review the scan before adding attributes so Calendar can find renamed or moved notes.",
     "button": "Backfill Now",
     "processing": "Processing...",
+    "summary": "Updated {total} notes, skipped {skipped} and failed to update {failed}.",
+    "confirm": "Add attributes to {total} notes and skip {skipped}?",
     "success": "Backfilled {total} notes: {weekly} weekly, {monthly} monthly, {yearly} yearly.",
     "nothingToBackfill": "All periodic notes already have attributes. Nothing to backfill.",
     "error": "Failed to backfill attributes. Check console for details.",
@@ -74,9 +79,9 @@
   },
   "autoCreateWeekly": {
     "title": "สร้างบันทึกรายสัปดาห์อัตโนมัติ",
-    "hint": "เมื่อสร้างบันทึกรายวัน ระบบจะสร้างบันทึกของสัปดาห์ปัจจุบันหากยังไม่มี"
+    "hint": "เมื่อสร้างบันทึกรายวัน ระบบจะสร้างบันทึกของสัปดาห์ปัจจุบันหากยังไม่มี",
+    "forcedHint": "จำเป็นเนื่องจากเส้นทางบันทึกรายสัปดาห์มีเส้นทางบันทึกรายวันอยู่ภายใน"
   },
-  "autoCreateWeekly": { "forcedHint": "จำเป็นเนื่องจากเส้นทางบันทึกรายสัปดาห์มีเส้นทางบันทึกรายวันอยู่ภายใน" },
   "monthly": {
     "enable": "เปิดใช้บันทึกรายเดือน",
     "pathLabel": "เส้นทางบันทึกรายเดือน",

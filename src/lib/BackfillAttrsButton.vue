@@ -10,9 +10,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
-import { i18n, currentNotebook } from '@/hooks/useSiYuan';
-import * as api from '@/api/api';
+import { ref, computed, onBeforeUnmount } from 'vue';
+import { confirm, showMessage } from 'siyuan';
+import { i18n, currentNotebook, weeklyBackfillVersion } from '@/hooks/useSiYuan';
+import type { BackfillPlan } from '@/utils/backfill';
 
 const processing = ref(false);
 
@@ -23,46 +24,68 @@ const text = computed(() => {
     processing: t.processing || 'Processing...',
     hint: t.hint || 'Periodic notes created after v0.5.0 already have document attributes automatically. Only notes created before v0.5.0 need backfilling. This scans the weekly/monthly/yearly notes in the current notebook and adds missing attributes, so the calendar can still find them even if you change their storage paths later.',
     success: t.success || 'Backfilled {total} notes: {weekly} weekly, {monthly} monthly, {yearly} yearly.',
-    nothingToBackfill: t.nothingToBackfill || 'All periodic notes already have attributes. Nothing to backfill.',
+    nothingToBackfill: t.nothingToBackfill || 'No matching notes need attributes under the configured paths.',
     error: t.error || 'Failed to backfill attributes. Check console for details.',
     noNotebook: t.noNotebook || 'No notebook selected. Please select a notebook first.',
-    notSupported: t.notSupported || 'Backfill is not supported by the current notebook instance.',
+    title: t.title || 'Backfill attributes',
+    confirm: t.confirm || 'Backfill {total} notes? {skipped} conflicts will be skipped.',
+    summary: t.summary || 'Backfilled {total} notes. Skipped {skipped}, failed {failed}.',
   };
 });
 
+let disposed = false;
+onBeforeUnmount(() => { disposed = true; });
+
+function preview(plan: BackfillPlan, notebookName: string) {
+  const prompt = text.value.confirm
+    .replace('{total}', String(plan.entries.length))
+    .replace('{skipped}', String(plan.skipped));
+  // SiYuan's confirmation dialog accepts HTML. Keep notebook and path text literal.
+  const list = document.createElement('div');
+  list.style.cssText = 'white-space:pre-wrap;overflow:auto;max-height:35vh;margin-top:8px';
+  list.textContent = [notebookName, ...plan.entries.map(entry => `${entry.key}  ${entry.path}`)].join('\n');
+  return new Promise<boolean>(resolve => {
+    confirm(text.value.title, prompt + list.outerHTML, () => resolve(true), () => resolve(false));
+  });
+}
+
 async function backfillAttrs() {
   if (processing.value) return;
-
-  if (!currentNotebook.value) {
-    await api.pushErrMsg(text.value.noNotebook, 3000);
+  const notebook = currentNotebook.value;
+  if (!notebook) {
+    showMessage(text.value.noNotebook, 3000, 'error');
     return;
   }
-
   processing.value = true;
-
   try {
-    const nb: any = currentNotebook.value as any;
-    if (typeof nb.backfillPeriodicNoteAttrs !== 'function') {
-      await api.pushErrMsg(text.value.notSupported, 3000);
-      return;
-    }
-
-    const counts = await nb.backfillPeriodicNoteAttrs();
+    const counts = await notebook.backfillPeriodicNoteAttrs(async plan => {
+      if (disposed || currentNotebook.value !== notebook) return false;
+      const approved = await preview(plan, notebook.name);
+      return approved && !disposed && currentNotebook.value === notebook;
+    });
+    if (counts.cancelled) return;
+    // Updating attributes on existing notes does not emit a document creation event.
+    if (counts.weekly && currentNotebook.value?.id === notebook.id) weeklyBackfillVersion.value++;
     const total = counts.weekly + counts.monthly + counts.yearly;
-
-    if (total === 0) {
-      await api.pushMsg(text.value.nothingToBackfill, 3000);
+    if (counts.skipped || counts.failed) {
+      const summary = text.value.summary
+        .replace('{total}', String(total))
+        .replace('{skipped}', String(counts.skipped))
+        .replace('{failed}', String(counts.failed));
+      showMessage(summary, 5000, counts.failed ? 'error' : 'info');
+    } else if (!total) {
+      showMessage(text.value.nothingToBackfill, 3000);
     } else {
       const msg = text.value.success
         .replace('{total}', String(total))
         .replace('{weekly}', String(counts.weekly))
         .replace('{monthly}', String(counts.monthly))
         .replace('{yearly}', String(counts.yearly));
-      await api.pushMsg(msg, 5000);
+      showMessage(msg, 5000);
     }
   } catch (e) {
     console.error('[backfillAttrs]', e);
-    await api.pushErrMsg(text.value.error);
+    showMessage(text.value.error, 5000, 'error');
   } finally {
     processing.value = false;
   }

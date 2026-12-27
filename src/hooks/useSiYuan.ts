@@ -12,6 +12,7 @@ export const isMobile = ref<boolean>(false);
 export const eventBus = shallowRef<EventBus>();
 
 export const currentNotebook = shallowRef<CusNotebook | undefined>(undefined);
+export const weeklyBackfillVersion = ref(0);
 
 export const position = ref();
 export const weekStart = ref<number>(1);

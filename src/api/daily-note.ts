@@ -8,7 +8,7 @@
  */
 import { openTab, openMobileFileById } from 'siyuan';
 import * as serverApi from './api';
-import { app, isMobile } from '@/hooks/useSiYuan';
+import { app, eventBus, isMobile } from '@/hooks/useSiYuan';
 
 /**
  * Format Date to yyyyMMdd
@@ -40,67 +40,79 @@ export function setCustomDNAttr(doc_id: string, date?: Date): Promise<unknown> {
     return serverApi.setBlockAttrs(doc_id, attrs);
 }
 
-/**
- * 通用自定义属性写入，供周期笔记使用：
- * - custom-calendar-weekly-<YYYYWW>: 周记（YYYYWW 为周的 ISO 标识，如 202653）
- * - custom-calendar-monthly-<YYYYMM>: 月记
- * - custom-calendar-yearly-<YYYY>:   年记
- *
- * If the document already has a different attribute of the same type (e.g. two monthly keys),
- * remove the old one first to keep attributes clean.
- */
-export async function setCustomAttr(doc_id: string, name: string, value: string): Promise<unknown> {
-    const attrs: { [key: string]: string } = {};
-    attrs[name] = value;
-    return serverApi.setBlockAttrs(doc_id, attrs);
+interface DailyCreationEvent {
+    cmd: string;
+    app?: string;
+    data?: { box?: { id?: string }; path?: string };
 }
 
-export async function setCustomWeeklyAttr(doc_id: string, weekKey: string): Promise<unknown> {
-    const attrName = `custom-calendar-weekly-${weekKey}`;
-    // Check if the doc already has a different weekly attribute and remove it
+// The native response only contains an ID, even when a concurrent request
+// created the note first. Only the creator gets a matching creation broadcast.
+export async function createNativeDailyNote(notebook: string, date: string, verifyCreation: boolean) {
+    const create = async (requestApp?: string) => {
+        const payload = requestApp ? { notebook, date, app: requestApp } : { notebook, date };
+        const result = await serverApi.strictRequest<{ id: string }>('/api/filetree/createDailyNote', payload);
+        if (!result?.id) throw new Error('Missing daily note ID');
+        return result.id;
+    };
+
+    const bus = eventBus.value;
+    if (!verifyCreation || !bus) return { id: await create(), confirmedNew: false };
+
+    const requestApp = window.Lute.NewNodeID();
+    let notify: (path: string) => void;
+    const createdPath = new Promise<string>(resolve => { notify = resolve; });
+    const onCreated = ({ detail }: CustomEvent<DailyCreationEvent>) => {
+        if (detail.cmd !== 'createdailynote' || detail.app !== requestApp) return;
+        const data = detail.data;
+        if (data?.box?.id === notebook && typeof data.path === 'string') notify(data.path);
+    };
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    bus.on('ws-main', onCreated);
     try {
-        const existing = await serverApi.getBlockAttrs(doc_id);
-        for (const key of Object.keys(existing)) {
-            if (key.startsWith('custom-calendar-weekly-') && key !== attrName) {
-                await serverApi.setBlockAttrs(doc_id, { [key]: '' }); // empty value removes the attr
-            }
-        }
-    } catch (e) {
-        // ignore if getBlockAttrs fails
+        const id = await create(requestApp);
+        const timeout = new Promise<string>(resolve => { timer = setTimeout(() => resolve(''), 1000); });
+        const path = await Promise.race([createdPath, timeout]);
+        return { id, confirmedNew: path.endsWith('/' + id + '.sy') };
+    } finally {
+        clearTimeout(timer);
+        bus.off('ws-main', onCreated);
     }
-    return setCustomAttr(doc_id, attrName, weekKey);
 }
 
-export async function setCustomMonthlyAttr(doc_id: string, monthKey: string): Promise<unknown> {
-    const attrName = `custom-calendar-monthly-${monthKey}`;
+/** Calendar identities are immutable, including during migration of legacy notes. */
+export type PeriodicNoteKind = 'weekly' | 'monthly' | 'yearly';
+
+export function periodAttrState(attrs: Record<string, string>, kind: PeriodicNoteKind, key: string) {
+    const prefix = `custom-calendar-${kind}-`;
+    const name = prefix + key;
+    if (Object.prototype.hasOwnProperty.call(attrs, name)) return 'existing';
+    return Object.keys(attrs).some(k => k.startsWith(prefix)) ? 'conflict' : 'missing';
+}
+
+// A click and a backfill may both claim the same document before SQL has caught up.
+const pendingClaims = new Map<string, Promise<unknown>>();
+
+export async function claimPeriod(docID: string, kind: PeriodicNoteKind, key: string) {
+    const lockKey = `${docID}:${kind}`;
+    while (pendingClaims.has(lockKey)) {
+        await pendingClaims.get(lockKey);
+    }
+    const operation = async () => {
+        const state = periodAttrState(await serverApi.getBlockAttrs(docID), kind, key);
+        if (state !== 'missing') return state;
+        await serverApi.setBlockAttrs(docID, { [`custom-calendar-${kind}-${key}`]: key });
+        return 'added' as const;
+    };
+    const claim = operation();
+    pendingClaims.set(lockKey, claim);
     try {
-        const existing = await serverApi.getBlockAttrs(doc_id);
-        for (const key of Object.keys(existing)) {
-            if (key.startsWith('custom-calendar-monthly-') && key !== attrName) {
-                await serverApi.setBlockAttrs(doc_id, { [key]: '' });
-            }
-        }
-    } catch (e) {
-        // ignore
+        return await claim;
+    } finally {
+        pendingClaims.delete(lockKey);
     }
-    return setCustomAttr(doc_id, attrName, monthKey);
 }
-
-export async function setCustomYearlyAttr(doc_id: string, yearKey: string): Promise<unknown> {
-    const attrName = `custom-calendar-yearly-${yearKey}`;
-    try {
-        const existing = await serverApi.getBlockAttrs(doc_id);
-        for (const key of Object.keys(existing)) {
-            if (key.startsWith('custom-calendar-yearly-') && key !== attrName) {
-                await serverApi.setBlockAttrs(doc_id, { [key]: '' });
-            }
-        }
-    } catch (e) {
-        // ignore
-    }
-    return setCustomAttr(doc_id, attrName, yearKey);
-}
-
 
 export function openDoc(doc_id: DocumentId) {
     //打开文档

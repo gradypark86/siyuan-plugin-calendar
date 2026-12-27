@@ -3,8 +3,9 @@
     <input
       type="checkbox"
       class="b3-switch"
-      v-model="autoCreateWeekly"
+      :checked="weeklyEnabled && (autoCreateWeekly || autoCreateWeeklyForced)"
       :disabled="!weeklyEnabled || autoCreateWeeklyForced"
+      @change="updatePreference"
       id="auto-create-weekly-checkbox"
     />
   </div>
@@ -12,6 +13,12 @@
 
 <script setup lang="ts">
 import { autoCreateWeekly, autoCreateWeeklyForced, weeklyEnabled } from '@/hooks/useSiYuan';
+
+function updatePreference(event: Event) {
+  if (weeklyEnabled.value && !autoCreateWeeklyForced.value) {
+    autoCreateWeekly.value = (event.target as HTMLInputElement).checked;
+  }
+}
 </script>
 
 <style scoped>

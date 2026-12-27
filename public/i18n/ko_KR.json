@@ -6,6 +6,9 @@
     "begin": "[캘린더 플러그인]",
     "notNoteBook": "현재 노트북을 가져오지 못했습니다. 수동으로 설정해 주세요",
     "refreshing": "새로고침 중입니다. 잠시만 기다려 주세요",
+    "loadNotesFailed": "달력 노트를 불러오지 못했습니다. 새로 고침 후 다시 시도하세요.",
+    "saveSettingsFailed": "달력 설정을 저장하지 못했습니다. 다시 시도하세요.",
+    "reloadFailed": "설정을 저장했습니다. 달력 위치를 변경하려면 SiYuan을 다시 로드하세요.",
     "weeklyPathNotSet": "오류: 주간 노트 저장 경로가 설정되지 않았습니다.",
     "confirmCreateDailyNote": "일기가 없습니다. 생성할까요?",
     "failedToCreateWeeklyNote": "주간 노트를 열거나 생성하지 못했습니다",
@@ -40,9 +43,11 @@
   },
   "backfillAttrs": {
     "title": "Backfill periodic note attributes",
-    "hint": "Periodic notes created after v0.5.0 already have document attributes automatically. Only notes created before v0.5.0 need backfilling. This scans the weekly/monthly/yearly notes in the current notebook and adds missing attributes, so the calendar can still find them even if you change their storage paths later.",
+    "hint": "Scan this notebook for weekly, monthly and yearly notes with missing attributes. Review the scan before adding attributes so Calendar can find renamed or moved notes.",
     "button": "Backfill Now",
     "processing": "Processing...",
+    "summary": "Updated {total} notes, skipped {skipped} and failed to update {failed}.",
+    "confirm": "Add attributes to {total} notes and skip {skipped}?",
     "success": "Backfilled {total} notes: {weekly} weekly, {monthly} monthly, {yearly} yearly.",
     "nothingToBackfill": "All periodic notes already have attributes. Nothing to backfill.",
     "error": "Failed to backfill attributes. Check console for details.",
@@ -74,9 +79,9 @@
   },
   "autoCreateWeekly": {
     "title": "주간 노트 자동 생성",
-    "hint": "일일 노트를 만들 때 현재 주의 주간 노트가 없으면 자동으로 생성합니다."
+    "hint": "일일 노트를 만들 때 현재 주의 주간 노트가 없으면 자동으로 생성합니다.",
+    "forcedHint": "주간 노트 경로가 일일 노트 경로를 포함하므로 필수입니다."
   },
-  "autoCreateWeekly": { "forcedHint": "주간 노트 경로가 일일 노트 경로를 포함하므로 필수입니다." },
   "monthly": {
     "enable": "월간 노트 사용",
     "pathLabel": "월간 노트 저장 경로",

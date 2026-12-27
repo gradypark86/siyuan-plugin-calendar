@@ -38,6 +38,8 @@ function showConfirm(
     cancelText?: string;
   }
 ): Promise<boolean> {
+  // A second prompt replaces the first one. Settle its caller before taking over.
+  handleCancel();
   return new Promise((resolve) => {
     message.value = msg;
     title.value = opts?.title || i18n.value?.msg?.pleaseConfirm || '请确认';
@@ -76,10 +78,11 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  handleCancel();
   document.removeEventListener('keydown', handleKeyDown);
 });
 
-defineExpose({ showConfirm });
+defineExpose({ showConfirm, cancel: handleCancel });
 </script>
 
 <style scoped>

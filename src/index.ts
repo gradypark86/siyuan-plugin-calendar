@@ -1,6 +1,6 @@
 import App from './App.vue';
-import { createApp, type App as VueApp } from 'vue';
-import { Plugin, Menu, Dialog, getFrontend } from 'siyuan';
+import { createApp, reactive, type App as VueApp } from 'vue';
+import { Plugin, Menu, Dialog, getFrontend, showMessage } from 'siyuan';
 import {
   app,
   i18n,
@@ -26,159 +26,104 @@ import {
   confirmCreateDailyNote,
 } from './hooks/useSiYuan';
 import SettingsTabs from './lib/SettingsTabs.vue';
-import { request } from './api/api';
+import { strictRequest } from './api/api';
 import './index.less';
-import showMessage from 'siyuan';
 import { normalizeDayRolloverHour, normalizeDayRolloverMinute } from './utils/dayRollover';
 import { ensureSpeedSwitchModule, unregisterSpeedSwitchModule } from './integrations/speed-switch';
 
 const STORAGE_NAME = 'arco-calendar-entry';
+
+// Vue unwraps the primitive settings refs. A shallow copy is a stable snapshot
+// for storage and for cancelling the live preview in the settings dialog.
+const settings = reactive({
+  position, weekStart, weekNumRule, showWeekNum,
+  weeklyEnabled, autoCreateWeekly, weeklyPath, weeklyTemplatePath,
+  monthlyEnabled, monthlyPath, monthlyTemplatePath,
+  yearlyEnabled, yearlyPath, yearlyTemplatePath,
+  dayRolloverHour, dayRolloverMinute, confirmCreateDailyNote,
+});
+
+function normalizeSettings(data: Partial<typeof settings>) {
+  const weeklyPathValue = String(data.weeklyPath ?? '').trim();
+  const monthlyPathValue = String(data.monthlyPath ?? '').trim();
+  const yearlyPathValue = String(data.yearlyPath ?? '').trim();
+  return {
+    position: data.position === 'dock' || data.position === 'top-right' ? data.position : 'top-left',
+    weekStart: Number(data.weekStart) === 0 ? 0 : 1,
+    weekNumRule: data.weekNumRule === 'iso' ? 'iso' : 'calendar',
+    showWeekNum: Boolean(data.showWeekNum),
+    weeklyEnabled: Boolean(data.weeklyEnabled && weeklyPathValue),
+    autoCreateWeekly: Boolean(data.autoCreateWeekly),
+    weeklyPath: weeklyPathValue,
+    weeklyTemplatePath: String(data.weeklyTemplatePath ?? ''),
+    monthlyEnabled: Boolean(data.monthlyEnabled && monthlyPathValue),
+    monthlyPath: monthlyPathValue,
+    monthlyTemplatePath: String(data.monthlyTemplatePath ?? ''),
+    yearlyEnabled: Boolean(data.yearlyEnabled && yearlyPathValue),
+    yearlyPath: yearlyPathValue,
+    yearlyTemplatePath: String(data.yearlyTemplatePath ?? ''),
+    dayRolloverHour: normalizeDayRolloverHour(data.dayRolloverHour),
+    dayRolloverMinute: normalizeDayRolloverMinute(data.dayRolloverMinute),
+    confirmCreateDailyNote: data.confirmCreateDailyNote !== false,
+  };
+}
+
+function reportSettingsError(error: unknown) {
+  console.error('[calendar] failed to save settings', error);
+  showMessage(i18n.value.msg?.saveSettingsFailed || 'Failed to save calendar settings. Try again.', 5000, 'error');
+}
 
 export default class ArcoCalendarPlugin extends Plugin {
   private topEle!: HTMLElement;
   private menuEle!: HTMLElement;
   private menuVueApp: VueApp | null = null;
   private dockVueApp: VueApp | null = null;
-  private settingVueApp: VueApp | null = null;
+  private settingsDialog: Dialog | null = null;
+  private savingSettings = false;
+  private unloaded = false;
 
   async onload() {
+    this.unloaded = false;
     i18n.value = this.i18n;
     app.value = this.app;
     eventBus.value = this.eventBus;
     isMobile.value = ['mobile', 'browser-mobile'].includes(getFrontend());
     await this.init();
+    if (this.unloaded) return;
     // Optional integration: the Calendar plugin remains fully usable when
     // LvSpeed Switch is absent or does not expose the home-module API.
     ensureSpeedSwitchModule(() => this.openCalendar());
   }
 
   onLayoutReady() {
+    if (this.unloaded) return;
     // LvSpeed Switch may finish loading after Calendar's onload. This call
     // joins the bounded retry started above (if one is still pending).
     ensureSpeedSwitchModule(() => this.openCalendar());
   }
 
   onunload() {
+    this.unloaded = true;
     unregisterSpeedSwitchModule();
-    console.log(this.i18n.byePlugin);
+    this.settingsDialog?.destroy();
     this.menuVueApp?.unmount();
     this.menuVueApp = null;
     this.dockVueApp?.unmount();
     this.dockVueApp = null;
     this.topEle?.remove();
     this.menuEle?.remove();
-    this.settingVueApp?.unmount();
-    this.settingVueApp = null;
   }
 
   private async init() {
-    const data = await this.loadData(STORAGE_NAME);
-    if (!data) {
-      await this.saveData(STORAGE_NAME, {
-        position: 'top-left',
-        weekStart: 1,
-        weekNumRule: 'calendar',
-        showWeekNum: false,
-        weeklyEnabled: false,
-        autoCreateWeekly: false,
-        weeklyPath: '',
-        weeklyTemplatePath: '',
-        monthlyEnabled: false,
-        monthlyPath: '',
-        monthlyTemplatePath: '',
-        yearlyEnabled: false,
-        yearlyPath: '',
-        yearlyTemplatePath: '',
-        dayRolloverHour: 0,
-        dayRolloverMinute: 0,
-        confirmCreateDailyNote: true,
-      });
-      await this.loadData(STORAGE_NAME);
-      position.value = 'top-left';
-      weekStart.value = 1;
-      weekNumRule.value = 'calendar';
-      showWeekNum.value = false;
-      weeklyEnabled.value = false;
-      autoCreateWeekly.value = false;
-      autoCreateWeeklyForced.value = false;
-      weeklyPath.value = '';
-      weeklyTemplatePath.value = '';
-      monthlyEnabled.value = false;
-      monthlyPath.value = '';
-      monthlyTemplatePath.value = '';
-      yearlyEnabled.value = false;
-      yearlyPath.value = '';
-      yearlyTemplatePath.value = '';
-      dayRolloverHour.value = 0;
-      dayRolloverMinute.value = 0;
-      confirmCreateDailyNote.value = true;
-    } else {
-      position.value = data.position;
-      if (data.weekStart !== undefined) {
-        weekStart.value = Number(data.weekStart);
-      }
-      if (data.weekNumRule === 'iso' || data.weekNumRule === 'calendar') {
-        weekNumRule.value = data.weekNumRule;
-      }
-      if (data.showWeekNum !== undefined) {
-        showWeekNum.value = Boolean(data.showWeekNum);
-      }
-      if (data.weeklyEnabled !== undefined) {
-        weeklyEnabled.value = Boolean(data.weeklyEnabled);
-      }
-      if (data.autoCreateWeekly !== undefined) {
-        autoCreateWeekly.value = Boolean(data.autoCreateWeekly);
-      }
-      if (data.weeklyPath !== undefined) {
-        weeklyPath.value = String(data.weeklyPath);
-      }
-      if (data.weeklyTemplatePath !== undefined) {
-        weeklyTemplatePath.value = String(data.weeklyTemplatePath);
-      }
-      if (data.monthlyEnabled !== undefined) {
-        monthlyEnabled.value = Boolean(data.monthlyEnabled);
-      }
-      if (data.monthlyPath !== undefined) {
-        monthlyPath.value = String(data.monthlyPath);
-      }
-      if (data.monthlyTemplatePath !== undefined) {
-        monthlyTemplatePath.value = String(data.monthlyTemplatePath);
-      }
-      if (data.yearlyEnabled !== undefined) {
-        yearlyEnabled.value = Boolean(data.yearlyEnabled);
-      }
-      if (data.yearlyPath !== undefined) {
-        yearlyPath.value = String(data.yearlyPath);
-      }
-      if (data.yearlyTemplatePath !== undefined) {
-        yearlyTemplatePath.value = String(data.yearlyTemplatePath);
-      }
-      if (data.dayRolloverHour !== undefined) {
-        dayRolloverHour.value = normalizeDayRolloverHour(data.dayRolloverHour);
-      }
-      if (data.dayRolloverMinute !== undefined) {
-        dayRolloverMinute.value = normalizeDayRolloverMinute(data.dayRolloverMinute);
-      }
-      // Default ON: only turn off when user explicitly saved false.
-      // Missing key (old configs / upgrades) keeps confirmCreateDailyNote = true.
-      if (data.confirmCreateDailyNote === false || data.confirmCreateDailyNote === true) {
-        confirmCreateDailyNote.value = data.confirmCreateDailyNote === true;
-      } else {
-        confirmCreateDailyNote.value = true;
-      }
-
-      // Path-required guard for periodic notes:
-      // if enabled but path is empty, force switch off to keep state valid.
-      if (weeklyEnabled.value && !String(weeklyPath.value || '').trim()) {
-        weeklyEnabled.value = false;
-      }
-      if (monthlyEnabled.value && !String(monthlyPath.value || '').trim()) {
-        monthlyEnabled.value = false;
-      }
-      if (yearlyEnabled.value && !String(yearlyPath.value || '').trim()) {
-        yearlyEnabled.value = false;
-      }
-    }
+    const data = await this.loadData(STORAGE_NAME).catch(error => {
+      console.warn('[calendar] failed to read settings', error);
+      return undefined;
+    });
+    if (this.unloaded) return;
+    // Missing data and temporarily inaccessible storage can both yield an empty
+    // string. Persist only when the user confirms the settings dialog.
+    Object.assign(settings, normalizeSettings(data && typeof data === 'object' ? data : {}));
+    autoCreateWeeklyForced.value = false;
     if (position.value === 'top-left') {
       this.addTopItem('left');
     } else if (position.value === 'top-right') {
@@ -193,50 +138,11 @@ export default class ArcoCalendarPlugin extends Plugin {
    * Avoids official Setting.addItem wrapper which injects outer b3-label padding/border.
    */
   openSetting() {
-    const settingsSnapshot = {
-      position: position.value,
-      weekStart: weekStart.value,
-      weekNumRule: weekNumRule.value,
-      showWeekNum: showWeekNum.value,
-      weeklyEnabled: weeklyEnabled.value,
-      autoCreateWeekly: autoCreateWeekly.value,
-      autoCreateWeeklyForced: autoCreateWeeklyForced.value,
-      weeklyPath: weeklyPath.value,
-      weeklyTemplatePath: weeklyTemplatePath.value,
-      monthlyEnabled: monthlyEnabled.value,
-      monthlyPath: monthlyPath.value,
-      monthlyTemplatePath: monthlyTemplatePath.value,
-      yearlyEnabled: yearlyEnabled.value,
-      yearlyPath: yearlyPath.value,
-      yearlyTemplatePath: yearlyTemplatePath.value,
-      dayRolloverHour: dayRolloverHour.value,
-      dayRolloverMinute: dayRolloverMinute.value,
-      confirmCreateDailyNote: confirmCreateDailyNote.value,
-    };
+    if (this.settingsDialog || this.savingSettings || this.unloaded) return;
+    const settingsSnapshot = { ...settings };
     let settingsSaved = false;
-    let settingsRestored = false;
-    const restoreSettings = () => {
-      if (settingsSaved || settingsRestored) return;
-      settingsRestored = true;
-      position.value = settingsSnapshot.position;
-      weekStart.value = settingsSnapshot.weekStart;
-      weekNumRule.value = settingsSnapshot.weekNumRule;
-      showWeekNum.value = settingsSnapshot.showWeekNum;
-      weeklyEnabled.value = settingsSnapshot.weeklyEnabled;
-      autoCreateWeekly.value = settingsSnapshot.autoCreateWeekly;
-      autoCreateWeeklyForced.value = settingsSnapshot.autoCreateWeeklyForced;
-      weeklyPath.value = settingsSnapshot.weeklyPath;
-      weeklyTemplatePath.value = settingsSnapshot.weeklyTemplatePath;
-      monthlyEnabled.value = settingsSnapshot.monthlyEnabled;
-      monthlyPath.value = settingsSnapshot.monthlyPath;
-      monthlyTemplatePath.value = settingsSnapshot.monthlyTemplatePath;
-      yearlyEnabled.value = settingsSnapshot.yearlyEnabled;
-      yearlyPath.value = settingsSnapshot.yearlyPath;
-      yearlyTemplatePath.value = settingsSnapshot.yearlyTemplatePath;
-      dayRolloverHour.value = settingsSnapshot.dayRolloverHour;
-      dayRolloverMinute.value = settingsSnapshot.dayRolloverMinute;
-      confirmCreateDailyNote.value = settingsSnapshot.confirmCreateDailyNote;
-    };
+    let closed = false;
+    let settingsApp: VueApp | undefined;
     const cancelLabel = i18n.value?.msg?.cancel || 'Cancel';
     const saveLabel = i18n.value?.msg?.confirm || 'Save';
     const title =
@@ -260,11 +166,13 @@ export default class ArcoCalendarPlugin extends Plugin {
       width: isMobile.value ? '100%' : '50rem',
       height: isMobile.value ? '100%' : '34rem',
       destroyCallback: () => {
-        restoreSettings();
-        this.settingVueApp?.unmount();
-        this.settingVueApp = null;
+        closed = true;
+        settingsApp?.unmount();
+        this.settingsDialog = null;
+        if (!settingsSaved && !this.savingSettings) Object.assign(settings, settingsSnapshot);
       },
     });
+    this.settingsDialog = dialog;
 
     // Mark container for scoped CSS overrides.
     const container = dialog.element.querySelector(
@@ -290,84 +198,59 @@ export default class ArcoCalendarPlugin extends Plugin {
       '#calendar-setting-panel'
     ) as HTMLElement | null;
     if (mountEl) {
-      this.settingVueApp?.unmount();
-      this.settingVueApp = createApp(SettingsTabs);
-      this.settingVueApp.mount(mountEl);
+      settingsApp = createApp(SettingsTabs);
+      settingsApp.mount(mountEl);
     }
 
     const cancelBtn = dialog.element.querySelector('[data-action="cancel"]') as HTMLButtonElement | null;
     const saveBtn = dialog.element.querySelector('[data-action="save"]') as HTMLButtonElement | null;
     cancelBtn?.addEventListener('click', () => {
-      restoreSettings();
-      dialog.destroy();
+      if (!this.savingSettings) dialog.destroy();
     });
     saveBtn?.addEventListener('click', async () => {
-      await this.saveSettings();
+      if (this.savingSettings || closed) return;
+      this.savingSettings = true;
+      saveBtn.disabled = true;
+      if (cancelBtn) cancelBtn.disabled = true;
+      mountEl?.setAttribute('inert', '');
+      const next = normalizeSettings(settings);
+      try {
+        await this.saveData(STORAGE_NAME, next);
+      } catch (error) {
+        // The host can close a dialog via Escape while storage is still pending.
+        if (closed) Object.assign(settings, settingsSnapshot);
+        if (!this.unloaded) reportSettingsError(error);
+        return;
+      } finally {
+        this.savingSettings = false;
+        saveBtn.disabled = false;
+        if (cancelBtn) cancelBtn.disabled = false;
+        mountEl?.removeAttribute('inert');
+      }
+      if (this.unloaded) return;
+
+      const disabled: string[] = [];
+      if (settings.weeklyEnabled && !next.weeklyEnabled) disabled.push(i18n.value.weekly?.pathLabel || 'Weekly notes path');
+      if (settings.monthlyEnabled && !next.monthlyEnabled) disabled.push(i18n.value.monthly?.pathLabel || 'Monthly notes path');
+      if (settings.yearlyEnabled && !next.yearlyEnabled) disabled.push(i18n.value.yearly?.pathLabel || 'Yearly notes path');
+      Object.assign(settings, next);
       settingsSaved = true;
-      dialog.destroy();
-      await request('/api/ui/reloadUI');
+      if (!closed) dialog.destroy();
+      if (disabled.length) {
+        const message = i18n.value.msg?.periodicPathAutoDisabled || 'Disabled notes with empty storage paths ({items}).';
+        showMessage(message.replace('{items}', disabled.join('、')));
+      }
+
+      // The entry point is registered on plugin load. Other settings are reactive.
+      if (settingsSnapshot.position !== next.position) {
+        try {
+          await strictRequest<void>('/api/ui/reloadUI');
+        } catch (error) {
+          console.warn('[calendar] failed to reload the interface', error);
+          showMessage(i18n.value.msg?.reloadFailed || 'Settings saved. Reload SiYuan to move the calendar.', 5000, 'error');
+        }
+      }
     });
-  }
-
-  private async saveSettings() {
-    const weeklyPathValue = String(weeklyPath.value || '').trim();
-    const monthlyPathValue = String(monthlyPath.value || '').trim();
-    const yearlyPathValue = String(yearlyPath.value || '').trim();
-
-    let weeklyEnabledValue = Boolean(weeklyEnabled.value);
-    let monthlyEnabledValue = Boolean(monthlyEnabled.value);
-    let yearlyEnabledValue = Boolean(yearlyEnabled.value);
-    const autoDisabled: string[] = [];
-    const weeklyPathLabel = i18n.value.weekly?.pathLabel || 'Weekly notes path';
-    const monthlyPathLabel = i18n.value.monthly?.pathLabel || 'Monthly notes path';
-    const yearlyPathLabel = i18n.value.yearly?.pathLabel || 'Yearly notes path';
-
-    if (weeklyEnabledValue && !weeklyPathValue) {
-      weeklyEnabledValue = false;
-      weeklyEnabled.value = false;
-      autoDisabled.push(weeklyPathLabel);
-    }
-    if (monthlyEnabledValue && !monthlyPathValue) {
-      monthlyEnabledValue = false;
-      monthlyEnabled.value = false;
-      autoDisabled.push(monthlyPathLabel);
-    }
-    if (yearlyEnabledValue && !yearlyPathValue) {
-      yearlyEnabledValue = false;
-      yearlyEnabled.value = false;
-      autoDisabled.push(yearlyPathLabel);
-    }
-
-    if (!weeklyEnabledValue || !weeklyPathValue) {
-      autoCreateWeekly.value = false;
-    }
-
-    if (autoDisabled.length > 0) {
-      const msgTpl = i18n.value.msg?.periodicPathAutoDisabled
-        || 'Detected empty storage paths and automatically disabled related toggles: {items}';
-      showMessage(msgTpl.replace('{items}', autoDisabled.join('、')));
-    }
-
-    const saveObj: any = {
-      position: position.value,
-      weekStart: Number(weekStart.value),
-      weekNumRule: weekNumRule.value === 'iso' ? 'iso' : 'calendar',
-      showWeekNum: showWeekNum.value,
-      weeklyEnabled: weeklyEnabledValue,
-      autoCreateWeekly: Boolean(autoCreateWeekly.value),
-      weeklyPath: weeklyPathValue,
-      weeklyTemplatePath: weeklyTemplatePath.value,
-      monthlyEnabled: monthlyEnabledValue,
-      monthlyPath: monthlyPathValue,
-      monthlyTemplatePath: monthlyTemplatePath.value,
-      yearlyEnabled: yearlyEnabledValue,
-      yearlyPath: yearlyPathValue,
-      yearlyTemplatePath: yearlyTemplatePath.value,
-      dayRolloverHour: normalizeDayRolloverHour(dayRolloverHour.value),
-      dayRolloverMinute: normalizeDayRolloverMinute(dayRolloverMinute.value),
-      confirmCreateDailyNote: Boolean(confirmCreateDailyNote.value),
-    };
-    await this.saveData(STORAGE_NAME, saveObj);
   }
 
   private openCalendar() {

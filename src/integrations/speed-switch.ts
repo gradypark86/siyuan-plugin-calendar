@@ -1,5 +1,6 @@
 import { request } from '@/api/api';
 import { app, currentNotebook, i18n } from '@/hooks/useSiYuan';
+import { name as pluginId, version, url as homepage } from '../../plugin.json';
 import {
   queryRecentPeriodicNotes,
   type PeriodicNoteKind,
@@ -144,11 +145,11 @@ function createHomeModuleOptions(openCalendar?: () => void): HomeModuleOptions {
     sizes: ['small', 'medium', 'wide', 'large', 'full'],
     protocolVersion: 2,
     source: {
-      pluginId: 'siyuan-plugin-calendar',
+      pluginId,
       name: 'Calendar',
       icon: 'iconCalendar',
-      version: '0.5.2',
-      homepage: 'https://github.com/gradypark86/siyuan-plugin-calendar',
+      version,
+      homepage,
     },
     readOnly: true,
     // v0.16.x uses the presence of an open callback when deciding whether a

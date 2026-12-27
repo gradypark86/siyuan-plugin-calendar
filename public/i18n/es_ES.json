@@ -6,6 +6,9 @@
     "begin": "[Complemento de calendario]",
     "notNoteBook": "No se pudo obtener el cuaderno actual, configúrelo manualmente",
     "refreshing": "Actualizando, por favor espere",
+    "loadNotesFailed": "No se pudieron cargar las notas del calendario. Actualiza la vista e inténtalo de nuevo.",
+    "saveSettingsFailed": "No se pudieron guardar los ajustes del calendario. Inténtalo de nuevo.",
+    "reloadFailed": "Ajustes guardados. Vuelve a cargar SiYuan para mover el calendario.",
     "weeklyPathNotSet": "Error: No se ha establecido la ruta de notas semanales.",
     "confirmCreateDailyNote": "La nota diaria no existe. ¿Crearla?",
     "failedToCreateWeeklyNote": "Error al abrir/crear la nota semanal",
@@ -40,9 +43,11 @@
   },
   "backfillAttrs": {
     "title": "Backfill periodic note attributes",
-    "hint": "Periodic notes created after v0.5.0 already have document attributes automatically. Only notes created before v0.5.0 need backfilling. This scans the weekly/monthly/yearly notes in the current notebook and adds missing attributes, so the calendar can still find them even if you change their storage paths later.",
+    "hint": "Scan this notebook for weekly, monthly and yearly notes with missing attributes. Review the scan before adding attributes so Calendar can find renamed or moved notes.",
     "button": "Backfill Now",
     "processing": "Processing...",
+    "summary": "Updated {total} notes, skipped {skipped} and failed to update {failed}.",
+    "confirm": "Add attributes to {total} notes and skip {skipped}?",
     "success": "Backfilled {total} notes: {weekly} weekly, {monthly} monthly, {yearly} yearly.",
     "nothingToBackfill": "All periodic notes already have attributes. Nothing to backfill.",
     "error": "Failed to backfill attributes. Check console for details.",
@@ -74,9 +79,9 @@
   },
   "autoCreateWeekly": {
     "title": "Crear nota semanal automáticamente",
-    "hint": "Al crear una nota diaria, crea la nota semanal actual si no existe."
+    "hint": "Al crear una nota diaria, crea la nota semanal actual si no existe.",
+    "forcedHint": "Se requiere porque la ruta de la nota semanal contiene la ruta de la nota diaria."
   },
-  "autoCreateWeekly": { "forcedHint": "Se requiere porque la ruta de la nota semanal contiene la ruta de la nota diaria." },
   "monthly": {
     "enable": "Habilitar notas mensuales",
     "pathLabel": "Ruta de notas mensuales",

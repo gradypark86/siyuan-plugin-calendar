@@ -1,3 +1,4 @@
+import { computed, ref } from 'vue';
 import { request } from '@/api/api';
 import { i18n } from './useSiYuan';
 
@@ -31,19 +32,22 @@ const locales: { [key: string]: typeof zhCN } = {
 
 export function formatMsg(key: string) {
   const msg = i18n.value.msg;
-  return `${msg.begin} ${msg[key]}`;
+  return [msg?.begin, msg?.[key] || key].filter(Boolean).join(' ');
 }
 
+const localeType = ref('zh_CN');
+const locale = computed(() => locales[localeType.value] || zhCN);
+let localeRequest: Promise<void> | undefined;
+
 export function useLocale() {
-  const localeType = ref('zh_CN');
-  const locale = computed(() => {
-    return locales[localeType.value] || zhCN;
+  // App and Calendar mount together. Keep the resolved locale and retry failed reads on remount.
+  localeRequest ??= request('/api/system/getConf').then(data => {
+    const lang = data?.conf?.lang;
+    if (typeof lang === 'string' && lang) localeType.value = lang;
+    else localeRequest = undefined;
+  }).catch(error => {
+    localeRequest = undefined;
+    console.warn('[calendar] failed to load the language setting', error);
   });
-
-  (async () => {
-    const data = await request('/api/system/getConf');
-    localeType.value = data.conf.lang;
-  })();
-
   return { localeType, locale };
 }

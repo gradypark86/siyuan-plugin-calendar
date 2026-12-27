@@ -6,6 +6,9 @@
     "begin": "[カレンダープラグイン]",
     "notNoteBook": "現在のノートブックを取得できませんでした。手動で設定してください",
     "refreshing": "更新中です。しばらくお待ちください",
+    "loadNotesFailed": "カレンダーのノートを読み込めませんでした。更新してからもう一度お試しください。",
+    "saveSettingsFailed": "カレンダーの設定を保存できませんでした。もう一度お試しください。",
+    "reloadFailed": "設定を保存しました。カレンダーの位置を変更するには SiYuan を再読み込みしてください。",
     "weeklyPathNotSet": "エラー: 週次ノートの保存パスが設定されていません。",
     "confirmCreateDailyNote": "日記が存在しません。作成しますか？",
     "failedToCreateWeeklyNote": "週次ノートの作成/開くに失敗しました",
@@ -40,9 +43,11 @@
   },
   "backfillAttrs": {
     "title": "Backfill periodic note attributes",
-    "hint": "Periodic notes created after v0.5.0 already have document attributes automatically. Only notes created before v0.5.0 need backfilling. This scans the weekly/monthly/yearly notes in the current notebook and adds missing attributes, so the calendar can still find them even if you change their storage paths later.",
+    "hint": "Scan this notebook for weekly, monthly and yearly notes with missing attributes. Review the scan before adding attributes so Calendar can find renamed or moved notes.",
     "button": "Backfill Now",
     "processing": "Processing...",
+    "summary": "Updated {total} notes, skipped {skipped} and failed to update {failed}.",
+    "confirm": "Add attributes to {total} notes and skip {skipped}?",
     "success": "Backfilled {total} notes: {weekly} weekly, {monthly} monthly, {yearly} yearly.",
     "nothingToBackfill": "All periodic notes already have attributes. Nothing to backfill.",
     "error": "Failed to backfill attributes. Check console for details.",
@@ -74,9 +79,9 @@
   },
   "autoCreateWeekly": {
     "title": "週記を自動作成",
-    "hint": "日記を作成するとき、当週の週記が存在しない場合は自動的に作成します。"
+    "hint": "日記を作成するとき、当週の週記が存在しない場合は自動的に作成します。",
+    "forcedHint": "週記の保存パスが日記の保存パスを含むため必須です。"
   },
-  "autoCreateWeekly": { "forcedHint": "週記の保存パスが日記の保存パスを含むため必須です。" },
   "monthly": {
     "enable": "月次ノートを有効化",
     "pathLabel": "月次ノートの保存パス",

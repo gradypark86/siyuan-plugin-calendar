@@ -6,7 +6,7 @@
     <!-- 导航栏 -->
     <div class="calendar-nav">
       <div class="nav-center">
-        <button @click="prevMonth" class="nav-btn" :title="locale.datePicker.previous">&lt;</button>
+        <button @click="prevMonth" class="nav-btn" :title="isChineseLocale ? '上个月' : 'Previous month'">&lt;</button>
         <div class="month-title" ref="monthPickerRef">
           <span class="month-title-part year-part" @click.stop="toggleYearPicker">
             {{ displayedMonth.format('YYYY') }}
@@ -28,7 +28,7 @@
             </div>
           </span>
         </div>
-        <button @click="nextMonth" class="nav-btn" :title="locale.datePicker.next">&gt;</button>
+        <button @click="nextMonth" class="nav-btn" :title="isChineseLocale ? '下个月' : 'Next month'">&gt;</button>
       </div>
       <div class="nav-right">
         <button @click="clickToday" class="today-btn">{{ todayLabel }}</button>
@@ -88,41 +88,74 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, toRefs, onMounted, onBeforeUnmount } from 'vue';
-import dayjs from 'dayjs';
-import * as api from '@/api/api';
+import { ref, shallowRef, computed, watch, toRefs, onMounted, onBeforeUnmount } from 'vue';
+import dayjs, { type Dayjs } from 'dayjs';
+import { showMessage, type IWebSocketData } from 'siyuan';
 import { openDoc } from '@/api/daily-note';
 import { useLocale, formatMsg } from '@/hooks/useLocale';
-import { eventBus, weekStart, showWeekNum, weeklyEnabled, autoCreateWeekly, autoCreateWeeklyForced, effectiveWeekRule, i18n, confirmCreateDailyNote } from '@/hooks/useSiYuan';
-import { CusNotebook } from '@/utils/notebook';
+import {
+  eventBus,
+  weekStart,
+  showWeekNum,
+  weeklyEnabled,
+  weeklyBackfillVersion,
+  effectiveWeekRule,
+  i18n,
+  confirmCreateDailyNote,
+  dayRolloverHour,
+  dayRolloverMinute,
+} from '@/hooks/useSiYuan';
+import { readDailySettings, type CusNotebook } from '@/utils/notebook';
 import { refreshSql } from '@/api/utils';
 import { getEffectiveNow } from '@/utils/dayRollover';
-import { getCalendarWeekNum, getIsoWeekNum, getWeekIsoKey } from '@/utils/weekNum';
+import { getWeekInfo, getWeekIsoKey, startOfWeek } from '@/utils/weekNum';
+import { AmbiguousWeekError } from '@/utils/periodicPaths';
 import ConfirmDialog from './ConfirmDialog.vue';
 
-const { locale, localeType } = useLocale();
+defineOptions({ name: 'CalendarPanel' });
 
+interface CalendarWeek {
+  weekNum: number;
+  days: Dayjs[];
+}
+
+const { locale, localeType } = useLocale();
 const props = defineProps<{ notebook: CusNotebook | undefined }>();
 const { notebook } = toRefs(props);
+const confirmDialogRef = ref<InstanceType<typeof ConfirmDialog> | null>(null);
 
-const confirmDialogRef = ref();
+const initialDate = getEffectiveNow();
+const displayedMonth = shallowRef(initialDate.startOf('month'));
+const today = ref(initialDate.format('YYYY-MM-DD'));
+const selectedDate = ref<string | null>(null);
+let rolloverTimer: ReturnType<typeof setTimeout> | undefined;
 
-// ===== 状态 =====
-// Initial view follows day-rollover so pre-rollover hours still land on the previous day.
-const displayedMonth = ref(getEffectiveNow());
-const thisPanelDate = ref(getEffectiveNow().toDate());
+function changeMonth(date: Dayjs) {
+  if (!date.isSame(displayedMonth.value, 'month')) {
+    displayedMonth.value = date.startOf('month');
+  }
+}
+
+function updateToday() {
+  clearTimeout(rolloverTimer);
+  const now = new Date();
+  const effective = getEffectiveNow(now);
+  if (displayedMonth.value.isSame(today.value, 'month')) {
+    changeMonth(effective);
+  }
+  today.value = effective.format('YYYY-MM-DD');
+  const nextRollover = effective
+    .add(1, 'day')
+    .startOf('day')
+    .hour(dayRolloverHour.value)
+    .minute(dayRolloverMinute.value);
+  rolloverTimer = setTimeout(updateToday, Math.max(1000, nextRollover.valueOf() - now.getTime()));
+}
 
 // 年月选择器状态
 const monthPickerRef = ref<HTMLElement | null>(null);
 const showYearPicker = ref(false);
 const showMonthPicker = ref(false);
-
-const years = computed(() => {
-  const cur = displayedMonth.value.year();
-  const list: number[] = [];
-  for (let y = cur - 10; y <= cur + 10; y++) list.push(y);
-  return list;
-});
 
 const months = computed(() => {
   // 显示 01..12
@@ -175,16 +208,13 @@ function toggleMonthPicker() {
 }
 
 function selectYear(y: number) {
-  displayedMonth.value = displayedMonth.value.year(y);
+  changeMonth(displayedMonth.value.year(y));
   showYearPicker.value = false;
-  changeMonth(displayedMonth.value.toDate());
 }
 
 function selectMonth(idx: number) {
-  // idx is 0-based month index
-  displayedMonth.value = displayedMonth.value.month(idx);
+  changeMonth(displayedMonth.value.month(idx));
   showMonthPicker.value = false;
-  changeMonth(displayedMonth.value.toDate());
 }
 
 function onDocumentClick(e: MouseEvent) {
@@ -196,25 +226,21 @@ function onDocumentClick(e: MouseEvent) {
   }
 }
 
-onMounted(() => document.addEventListener('click', onDocumentClick));
-onBeforeUnmount(() => {
-  document.removeEventListener('click', onDocumentClick);
-  clearRefreshRetryTimers();
-  mainEventBus?.off('ws-main', wsMainHandler);
-});
+function prevMonth() {
+  changeMonth(displayedMonth.value.subtract(1, 'month'));
+}
 
-// 已存在日记的日期
+function nextMonth() {
+  changeMonth(displayedMonth.value.add(1, 'month'));
+}
+
+function clickToday() {
+  return openDailyNote(getEffectiveNow());
+}
+
 const existDailyNotesMap = ref(new Map<string, string>());
-// 已存在周记映射（key: weekKey -> docId）
 const existWeeklyNotesMap = ref(new Map<string, string>());
-let weeklyFetchToken = 0;
-let dailyFetchToken = 0;
-// 防止重复点击导致二次打开/创建
-const processingDates = new Set<string>();
-// Prevent concurrent weekly-note creation from repeated clicks or overlapping flows.
-const processingWeeks = new Set<string>();
-// 选中的日期
-const selectedDate = ref<string | null>(null);
+
 /**
  * Doc ids recently removed via ws removeDoc.
  * SiYuan indexes SQL asynchronously after removeDoc is pushed, so a follow-up
@@ -223,7 +249,6 @@ const selectedDate = ref<string | null>(null);
  */
 const recentlyRemovedDocIds = new Map<string, number>();
 const REMOVED_DOC_TTL_MS = 20_000;
-let refreshRetryTimers: ReturnType<typeof setTimeout>[] = [];
 
 function markDocsRemoved(ids: string[]) {
   const expireAt = Date.now() + REMOVED_DOC_TTL_MS;
@@ -246,111 +271,17 @@ function isRecentlyRemoved(id: string): boolean {
   return true;
 }
 
-/** Drop map entries whose doc id was deleted (forces Vue update via reassignment). */
 function removeDocsFromMaps(ids: string[]) {
-  if (!ids.length) return;
-  const idSet = new Set(ids.map(String));
-
-  let dailyChanged = false;
-  const nextDaily = new Map(existDailyNotesMap.value);
-  for (const [dateStr, docId] of nextDaily) {
-    if (idSet.has(String(docId))) {
-      nextDaily.delete(dateStr);
-      dailyChanged = true;
+  markDocsRemoved(ids);
+  for (const notes of [existDailyNotesMap.value, existWeeklyNotesMap.value]) {
+    for (const [key, docId] of notes) {
+      if (isRecentlyRemoved(docId)) notes.delete(key);
     }
   }
-  if (dailyChanged) {
-    existDailyNotesMap.value = nextDaily;
-  }
-
-  let weeklyChanged = false;
-  const nextWeekly = new Map(existWeeklyNotesMap.value);
-  for (const [key, docId] of nextWeekly) {
-    if (idSet.has(String(docId))) {
-      nextWeekly.delete(key);
-      weeklyChanged = true;
-    }
-  }
-  if (weeklyChanged) {
-    existWeeklyNotesMap.value = nextWeekly;
-  }
 }
 
-function extractRemoveDocIds(detail: any): string[] {
-  const data = detail?.data ?? detail;
-  const raw = data?.ids ?? data?.id ?? detail?.ids;
-  if (Array.isArray(raw)) {
-    return raw.map(String).filter(Boolean);
-  }
-  if (raw != null && raw !== '') {
-    return [String(raw)];
-  }
-  return [];
-}
-
-function clearRefreshRetryTimers() {
-  for (const t of refreshRetryTimers) clearTimeout(t);
-  refreshRetryTimers = [];
-}
-
-/** Refresh after mutation; retry because SQL index lags behind removeDoc push. */
-function scheduleRefreshAfterMutation() {
-  clearRefreshRetryTimers();
-  const delays = [0, 400, 1200];
-  for (const delay of delays) {
-    const timer = setTimeout(() => {
-      refreshExistDatesSilent();
-    }, delay);
-    refreshRetryTimers.push(timer);
-  }
-}
-
-async function refreshExistDatesSilent() {
-  try {
-    await refreshSql();
-  } catch (e) {
-    // ignore
-  }
-  await getExistDate(thisPanelDate.value);
-  await loadExistWeeklyNotes();
-}
-
-function getWeekKey(week: { weekNum: number; days: dayjs.Dayjs[] }): string {
-  const startDate = week.days[0];
-  return `${startDate.format('YYYY-MM-DD')}#${week.weekNum}`;
-}
-
-async function loadExistWeeklyNotes() {
-  const token = ++weeklyFetchToken;
-  existWeeklyNotesMap.value.clear();
-
-  if (!notebook.value) return;
-  const nb: any = notebook.value as any;
-  if (typeof nb.getExistWeeklyNotesByKeys !== 'function') return;
-
-  // Collect all week keys for the current month's rows.
-  const weekKeys = monthWeeks.value.map(week => {
-    const repDay = week.days[Math.floor(week.days.length / 2)];
-    return getWeekIsoKey(repDay, Number(weekStart.value));
-  });
-
-  try {
-    const attrMap = await nb.getExistWeeklyNotesByKeys(weekKeys);
-    // Prevent stale results from overwriting newer state.
-    if (token !== weeklyFetchToken) return;
-
-    // Map weekKey back to the display key used by the calendar (startDate#weekNum).
-    for (const week of monthWeeks.value) {
-      const repDay = week.days[Math.floor(week.days.length / 2)];
-      const weekKey = getWeekIsoKey(repDay, Number(weekStart.value));
-      const docId = attrMap.get(weekKey);
-      if (docId) {
-        existWeeklyNotesMap.value.set(getWeekKey(week), docId);
-      }
-    }
-  } catch (e) {
-    console.error('[calendar] loadExistWeeklyNotes error', e);
-  }
+function getWeekKey(week: CalendarWeek): string {
+  return getWeekIsoKey(week.days[3], weekStart.value);
 }
 
 // ===== 计算属性 =====
@@ -359,50 +290,16 @@ async function loadExistWeeklyNotes() {
  * 获取当月的周列表
  */
 const monthWeeks = computed(() => {
-  const month = displayedMonth.value;
-  const firstDay = month.clone().startOf('month');
-  const lastDay = month.clone().endOf('month');
-
-  // 根据 weekStart 设置确定周的开始日期 (0=Sunday, 1=Monday, etc)
-  const startDay = parseInt(weekStart.value || '0', 10);
-  
-  // 计算第一天是周几，然后回退到周开始
-  let currentDate = firstDay.clone();
-  const firstDayOfWeek = currentDate.day(); // 0-6 (Sunday-Saturday)
-  
-  // 计算需要回退的天数
-  let daysToSubtract = (firstDayOfWeek - startDay + 7) % 7;
-  currentDate = currentDate.subtract(daysToSubtract, 'day');
-
-  // 生成所有周
-  const weeks: Array<{ weekNum: number; days: any[] }> = [];
-  const lastDayValue = lastDay.valueOf();
-
-  // 持续添加周，直到超过当月最后一天
-  while (currentDate.valueOf() <= lastDayValue) {
-    const weekDays = [];
-
-    for (let i = 0; i < 7; i++) {
-      weekDays.push(currentDate.clone());
-      currentDate = currentDate.add(1, 'day');
-    }
-
-    // Week number under the active rule. ISO requires Monday-start weeks, so it
-    // only applies when weekStart is Monday; otherwise the calendar week is used.
-    const rowWeekNum =
-      effectiveWeekRule.value === 'iso'
-        ? getIsoWeekNum(weekDays[6]).week
-        : getCalendarWeekNum(weekDays[6], startDay);
-
-    weeks.push({
-      weekNum: rowWeekNum,
-      days: weekDays
-    });
-
-    // 防止无限循环（最多10周）
-    if (weeks.length > 10) break;
+  const firstDay = displayedMonth.value.startOf('month');
+  const lastDay = firstDay.endOf('month');
+  const weeks: CalendarWeek[] = [];
+  let start = startOfWeek(firstDay, weekStart.value);
+  while (start.valueOf() <= lastDay.valueOf()) {
+    const days = Array.from({ length: 7 }, (_, offset) => start.add(offset, 'day'));
+    const weekNum = getWeekInfo(days[3], effectiveWeekRule.value, weekStart.value).week;
+    weeks.push({ weekNum, days });
+    start = start.add(7, 'day');
   }
-
   return weeks;
 });
 
@@ -410,11 +307,11 @@ const monthWeeks = computed(() => {
  * 日期列标题（星期一到星期日等）
  */
 const dayNames = computed(() => {
-  const startDay = parseInt(weekStart.value || '0', 10);
+  const startDay = weekStart.value;
   // 中文短名（0=Sun .. 6=Sat）
   const chineseDays = ['日', '一', '二', '三', '四', '五', '六'];
   const dayNameArray = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  
+
   const result: string[] = [];
   for (let i = 0; i < 7; i++) {
     const index = (startDay + i) % 7;
@@ -424,7 +321,7 @@ const dayNames = computed(() => {
       result.push(dayNameArray[index].toUpperCase());
     }
   }
-  
+
   return result;
 });
 
@@ -439,79 +336,14 @@ const refreshTitle = computed(() => {
   return 'Refresh';
 });
 
-async function refreshExistDates() {
-  // show a brief notification while refreshing
-  try {
-    await api.pushMsg(formatMsg('refreshing'));
-  } catch (e) {
-    // ignore pushMsg errors
-  }
-
-  // Manual refresh also re-queries with tombstone filtering.
-  await refreshExistDatesSilent();
-}
-
-/**
- * Ensure yearly/monthly/weekly notes exist before creating daily notes.
- * Weekly is included so path-overlap parents get template backfill.
- */
-async function ensurePeriodNotes(date: Date, includeWeekly = true) {
-  if (!notebook.value) return;
-
-  const nb: any = notebook.value as any;
-  try {
-    if (typeof nb.ensurePeriodNotes === 'function') {
-      await nb.ensurePeriodNotes(date, includeWeekly);
-      return;
-    }
-
-    if (typeof nb.createYearlyNote === 'function') {
-      await nb.createYearlyNote(date);
-    }
-    if (typeof nb.createMonthlyNote === 'function') {
-      await nb.createMonthlyNote(date);
-    }
-    if (
-      weeklyEnabled.value &&
-      includeWeekly &&
-      typeof nb.createWeeklyNote === 'function'
-    ) {
-      await nb.createWeeklyNote(date);
-    }
-  } catch (e) {
-    console.error('[calendar] ensurePeriodNotes error', e);
-  }
-}
-
-// ===== 方法 =====
-
-function prevMonth() {
-  displayedMonth.value = displayedMonth.value.subtract(1, 'month');
-  changeMonth(displayedMonth.value);
-}
-
-function nextMonth() {
-  displayedMonth.value = displayedMonth.value.add(1, 'month');
-  changeMonth(displayedMonth.value);
-}
-
-async function clickToday() {
-  const effectiveToday = getEffectiveNow();
-  displayedMonth.value = effectiveToday;
-  // Wait for the target month's note map before checking whether today's note exists.
-  // Without this, switching from another month races openDailyNote against getExistDate.
-  await changeMonth(effectiveToday.toDate());
-  await openDailyNote(effectiveToday.toDate());
-}
-
 /**
  * 获取日期的 CSS 类
  */
-function getDayClasses(date: any) {
+function getDayClasses(date: Dayjs) {
   const dateStr = date.format('YYYY-MM-DD');
   const isOtherMonth = !date.isSame(displayedMonth.value, 'month');
   // "Today" follows day-rollover hour so pre-rollover hours still highlight yesterday.
-  const isToday = date.isSame(getEffectiveNow(), 'day');
+  const isToday = dateStr === today.value;
   const isWeekend = [0, 6].includes(date.day());
   const hasNote = existDailyNotesMap.value.has(dateStr);
   const isSelected = selectedDate.value === dateStr && !isOtherMonth;
@@ -529,226 +361,256 @@ function getDayClasses(date: any) {
  * 判断列是否是周末（周六/周日）
  */
 function isWeekendColumn(index: number): boolean {
-  const startDay = parseInt(weekStart.value || '0', 10);
+  const startDay = weekStart.value;
   const dayOfWeek = (startDay + index) % 7;
   return dayOfWeek === 0 || dayOfWeek === 6; // 0=Sunday, 6=Saturday
 }
 
-/**
- * 打开或创建日报
- */
-async function openDailyNote(date: Date) {
-  const d = dayjs(date);
-  const dateStr = d.format('YYYY-MM-DD');
-  const isOtherMonth = !d.isSame(displayedMonth.value, 'month');
-  
-  // 如果是点击了非本月日期，跳转到该月
-  if (isOtherMonth) {
-    displayedMonth.value = d;
-    await changeMonth(d.toDate());
+// A view changes when navigation changes the target. A refresh only replaces its data.
+let viewVersion = 0;
+let queryVersion = 0;
+const pendingSelections = new Set<string>();
+let noteSelection: string | undefined;
+let monthLoad = Promise.resolve(false);
+let releaseMonthWaiters: (() => void) | undefined;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+const showWeeklyMarkers = computed(() => showWeekNum.value && weeklyEnabled.value);
+
+function reportError(key: string, error: unknown) {
+  console.error('[calendar]', key, error);
+  const message = error instanceof AmbiguousWeekError
+    ? i18n.value.msg?.ambiguousWeek || 'Multiple weeks match this document. Check the weekly note path and week rule.'
+    : formatMsg(key);
+  showMessage(message, 4000, 'error');
+}
+
+async function loadMonth(query: number, flush: boolean): Promise<boolean> {
+  const book = notebook.value;
+  if (!book) return false;
+  try {
+    if (flush) await refreshSql();
+    if (query !== queryVersion) return false;
+
+    const [dailyNotes, weeklyNotes] = await Promise.all([
+      book.getExistDailyNote(displayedMonth.value.toDate()),
+      showWeeklyMarkers.value
+        ? book.getExistWeeklyNotesByKeys(monthWeeks.value.map(getWeekKey))
+        : new Map<string, string>(),
+    ]);
+    if (query !== queryVersion) return false;
+
+    const daily = new Map<string, string>();
+    for (const { id, dateStr } of dailyNotes) {
+      if (id && dateStr && !isRecentlyRemoved(id)) daily.set(dateStr, id);
+    }
+    const weekly = new Map<string, string>();
+    for (const [key, id] of weeklyNotes) {
+      if (!isRecentlyRemoved(id)) weekly.set(key, id);
+    }
+    existDailyNotesMap.value = daily;
+    existWeeklyNotesMap.value = weekly;
+    return true;
+  } catch (error) {
+    if (query === queryVersion) reportError('loadNotesFailed', error);
+    return false;
+  }
+}
+
+function reloadNotes(flush = false) {
+  clearTimeout(refreshTimer);
+  // Wake pending clicks immediately. The old SQL request can finish later,
+  // but queryVersion prevents it from replacing the new markers.
+  releaseMonthWaiters?.();
+  const superseded = new Promise<boolean>(resolve => {
+    releaseMonthWaiters = () => resolve(false);
+  });
+  monthLoad = Promise.race([loadMonth(++queryVersion, flush), superseded]);
+  return monthLoad;
+}
+
+// If a document event starts another refresh while a click is waiting, use the latest one.
+async function viewReady(view: number): Promise<boolean> {
+  while (view === viewVersion) {
+    const pending = monthLoad;
+    const loaded = await pending;
+    if (pending === monthLoad) return loaded && view === viewVersion;
+  }
+  return false;
+}
+
+function refreshExistDates() {
+  showMessage(formatMsg('refreshing'), 1500);
+  return reloadNotes(true);
+}
+
+// A → B → A should bring the first operation back to the foreground without
+// writing twice. A different view must never wait for a stale lookup.
+function beginSelection(key: string) {
+  if (noteSelection !== key) confirmDialogRef.value?.cancel();
+  noteSelection = key;
+  if (pendingSelections.has(key)) return false;
+  pendingSelections.add(key);
+  return true;
+}
+
+async function openDailyNote(date: Date | Dayjs) {
+  const day = dayjs(date);
+  changeMonth(day);
+  const book = notebook.value;
+  if (!book) {
+    showMessage(formatMsg('notNoteBook'), 4000, 'error');
+    return;
   }
 
+  const target = day.toDate();
+  const dateStr = day.format('YYYY-MM-DD');
+  const view = viewVersion;
+  const selection = `${view}:daily:${dateStr}`;
   selectedDate.value = dateStr;
-
-  if (!notebook.value) {
-    await api.pushErrMsg(formatMsg('notNoteBook'));
-    return;
-  }
-
-  // 如果日报已存在，直接打开
-  if (existDailyNotesMap.value.has(dateStr)) {
-    openDoc(existDailyNotesMap.value.get(dateStr));
-    return;
-  }
-
-  // 防止重复点击
-  if (processingDates.has(dateStr)) {
-    return;
-  }
-  processingDates.add(dateStr);
+  if (!beginSelection(selection)) return;
+  let errorKey = 'loadNotesFailed';
 
   try {
-    // Optional confirmation before creating a missing daily note
+    if (!(await viewReady(view)) || selection !== noteSelection) return;
+    const existing = existDailyNotesMap.value.get(dateStr) ?? (await book.findDailyNote(target));
+    if (view !== viewVersion || selection !== noteSelection) return;
+    if (existing) {
+      if (isRecentlyRemoved(existing)) {
+        showMessage(formatMsg('loadNotesFailed'), 4000, 'error');
+        return;
+      }
+      existDailyNotesMap.value.set(dateStr, existing);
+      openDoc(existing);
+      return;
+    }
+
     if (confirmCreateDailyNote.value) {
-      const promptMsg = `${dateStr} ${i18n.value.msg.confirmCreateDailyNote}`;
-      const ok = await confirmDialogRef.value.showConfirm(promptMsg);
-      if (!ok) {
-        processingDates.delete(dateStr);
-        return;
-      }
+      const prompt = `${dateStr} ${i18n.value.msg.confirmCreateDailyNote}`;
+      if (!(await confirmDialogRef.value?.showConfirm(prompt))) return;
+    }
+    if (!(await viewReady(view)) || selection !== noteSelection) return;
+    const refreshed = existDailyNotesMap.value.get(dateStr);
+    if (refreshed) {
+      openDoc(refreshed);
+      return;
     }
 
-    // Ensure yearly/monthly/weekly notes exist first (if enabled).
-    // Weekly numbering (calendar vs ISO) is resolved internally from the date.
-    await ensurePeriodNotes(d.toDate(), autoCreateWeekly.value || autoCreateWeeklyForced.value);
+    // SiYuan can change the active notebook's path or template without a
+    // notebook switch. Use one fresh snapshot for this creation only.
+    const settings = await readDailySettings(book.id);
+    if (!(await viewReady(view)) || selection !== noteSelection) return;
+    errorKey = 'createDailyNoteFailed';
+    await book.ensurePeriodNotes(target, true, settings);
+    if (!(await viewReady(view))) return;
 
-    // 创建日报
-    try {
-      const dailyNote = await notebook.value.createDailyNote(d.toDate());
-      if (!dailyNote || !dailyNote.id) {
-        // creation failed or returned invalid id
-        await api.pushErrMsg(formatMsg('createDailyNoteFailed'));
-        return;
-      }
-      const { id } = dailyNote;
-      openDoc(id); // 打开新建的日记
-      existDailyNotesMap.value.set(dateStr, id);
-      // notify success briefly
-      await api.pushMsg(formatMsg('createdDailyNote'), 2000);
-    } catch (e) {
-      console.error('[calendar] createDailyNote error', e);
-      await api.pushErrMsg(formatMsg('createDailyNoteFailed'));
-    }
+    const { id, created } = await book.createDailyNote(target, settings);
+    // A refresh that started before the write must finish before we update its map.
+    if (!(await viewReady(view)) || isRecentlyRemoved(id)) return;
+    if (!id) throw new Error('Missing daily note ID');
+    existDailyNotesMap.value.set(dateStr, id);
+    if (selection !== noteSelection) return;
+    openDoc(id);
+    if (created) showMessage(formatMsg('createdDailyNote'), 2000);
+  } catch (error) {
+    if (view === viewVersion) reportError(errorKey, error);
   } finally {
-    processingDates.delete(dateStr);
+    pendingSelections.delete(selection);
   }
 }
 
-/**
- * 打开或创建周报（如果支持）
- *
- * Always go through createWeeklyNote (not getExist + open):
- * when weekly path overlaps a daily ancestor, creating a daily note may
- * auto-create an empty weekly shell without the weekly template. createWeeklyNote
- * backfills the template only when the doc is still empty.
- */
-async function openWeeklyNote(week: { weekNum: number; days: dayjs.Dayjs[] }) {
-  const repDay = week.days[Math.floor(week.days.length / 2)];
-  if (!notebook.value) {
-    await api.pushErrMsg(formatMsg('notNoteBook'));
+async function openWeeklyNote(week: CalendarWeek) {
+  const book = notebook.value;
+  if (!book) {
+    showMessage(formatMsg('notNoteBook'), 4000, 'error');
     return;
   }
 
-  const nb: any = notebook.value as any;
   const weekKey = getWeekKey(week);
-  if (processingWeeks.has(weekKey)) {
-    return;
-  }
-  processingWeeks.add(weekKey);
+  const view = viewVersion;
+  const selection = `${view}:weekly:${weekKey}`;
+  if (!beginSelection(selection)) return;
+  const target = week.days[3].toDate();
 
   try {
-    if (typeof nb.createWeeklyNote !== 'function') {
-      await api.pushMsg(formatMsg('weeklyPathNotSet'), 4000);
-      return;
-    }
+    if (!(await viewReady(view)) || selection !== noteSelection) return;
+    await book.ensurePeriodNotes(target, false);
+    if (!(await viewReady(view))) return;
 
-    // Yearly/monthly first if enabled (weekly is handled by createWeeklyNote itself).
-    // Yearly/monthly notes only; createWeeklyNote below is the single weekly creation call.
-    await ensurePeriodNotes(repDay.toDate(), false);
-
-    const existedBefore =
-      typeof nb.getExistWeeklyNote === 'function'
-        ? Boolean(await nb.getExistWeeklyNote(repDay.toDate()))
-        : false;
-
-    const id = await nb.createWeeklyNote(repDay.toDate());
-    if (!id) {
-      await api.pushErrMsg(formatMsg('failedToCreateWeeklyNote'));
-      return;
-    }
-
+    const { id, created } = await book.openOrCreateWeeklyNote(target);
+    if (!(await viewReady(view)) || isRecentlyRemoved(id)) return;
+    if (!id) throw new Error('Missing weekly note ID');
     existWeeklyNotesMap.value.set(weekKey, id);
+    if (selection !== noteSelection) return;
     openDoc(id);
-
-    // Only toast "created" when the note did not already exist.
-    if (!existedBefore) {
-      try {
-        await api.pushMsg(formatMsg('createdWeeklyNote'), 2000);
-      } catch (e) {
-        // ignore notification errors
-      }
-    }
-  } catch (e) {
-    console.error('[calendar] openWeeklyNote error', e);
-    await api.pushErrMsg(formatMsg('failedToCreateWeeklyNote'));
+    if (created) showMessage(formatMsg('createdWeeklyNote'), 2000);
+  } catch (error) {
+    if (view === viewVersion) reportError('failedToCreateWeeklyNote', error);
   } finally {
-    processingWeeks.delete(weekKey);
+    pendingSelections.delete(selection);
   }
 }
 
-/**
- * 更改月份时加载日期数据
- */
-async function changeMonth(date: Date) {
-  thisPanelDate.value = date;
-  await getExistDate(date);
-  await loadExistWeeklyNotes();
-}
-
-/**
- * 获取当月已存在的日报日期
- */
-async function getExistDate(date: Date) {
-  const token = ++dailyFetchToken;
-  if (!notebook.value) {
-    existDailyNotesMap.value = new Map();
-    return;
-  }
-  const existDailyNotes = await notebook.value.getExistDailyNote(date);
-  // Drop stale in-flight responses
-  if (token !== dailyFetchToken) return;
-
-  // Always rebuild from a clean map so deletions are reflected.
-  const next = new Map<string, string>();
-  if (existDailyNotes?.length) {
-    for (const { id, dateStr } of existDailyNotes) {
-      // Skip docs we know were just deleted (SQL index may still list them).
-      if (id && isRecentlyRemoved(String(id))) continue;
-      if (id && dateStr) next.set(dateStr, id);
-    }
-  }
-  existDailyNotesMap.value = next;
-}
-
-// ===== 侦听器 =====
-
-watch(notebook, notebook => {
+watch([notebook, displayedMonth, showWeeklyMarkers, weekStart, effectiveWeekRule], () => {
+  ++viewVersion;
+  confirmDialogRef.value?.cancel();
+  selectedDate.value = null;
   existDailyNotesMap.value.clear();
   existWeeklyNotesMap.value.clear();
-  if (notebook) {
-    getExistDate(thisPanelDate.value);
-    loadExistWeeklyNotes();
-  }
+  void reloadNotes();
+}, { immediate: true, flush: 'sync' });
+
+watch([dayRolloverHour, dayRolloverMinute], updateToday);
+
+watch(weeklyBackfillVersion, () => {
+  if (showWeeklyMarkers.value) void reloadNotes();
 });
 
-watch(() => weekStart.value, () => {
-  loadExistWeeklyNotes();
-});
-
-watch(() => effectiveWeekRule.value, () => {
-  loadExistWeeklyNotes();
-});
-
-watch(displayedMonth, (newMonth) => {
-  thisPanelDate.value = newMonth.toDate();
-});
-
-// 监听思源笔记事件，刷新日期列表
 const mainEventBus = eventBus.value;
-const wsMainHandler = async ({ detail }: CustomEvent<any>) => {
-  if (!notebook.value) {
-    return;
-  }
-  const { cmd } = detail || {};
-  if (cmd === 'removeDoc') {
-    // Optimistic UI: removeDoc is pushed before SQL index is updated.
-    const ids = extractRemoveDocIds(detail);
-    if (ids.length) {
-      markDocsRemoved(ids);
-      removeDocsFromMaps(ids);
-    }
-    scheduleRefreshAfterMutation();
-    return;
-  }
-  if (['createdailynote', 'createDoc', 'create'].includes(cmd)) {
-    scheduleRefreshAfterMutation();
-  }
-};
-mainEventBus?.on('ws-main', wsMainHandler);
+type DocumentEvent = IWebSocketData & { box?: string; notebook?: string; id?: string; ids?: string[] };
 
-// 初始化
-getExistDate(getEffectiveNow().toDate());
-loadExistWeeklyNotes();
+function wsMainHandler({ detail }: CustomEvent<DocumentEvent>) {
+  const book = notebook.value;
+  if (!book || !['removeDoc', 'createdailynote', 'createDoc', 'create'].includes(detail.cmd)) return;
+  const data = detail.data ?? detail;
+  const box = data.box ?? data.notebook ?? data.notebookId ?? detail.box ?? detail.notebook;
+  const boxId = typeof box === 'string' ? box : box?.id;
+  if (boxId && boxId !== book.id) return;
+
+  if (detail.cmd === 'removeDoc' || recentlyRemovedDocIds.size) {
+    const pathId = typeof data.path === 'string' ? data.path.match(/\/([^/]+)\.sy$/)?.[1] : undefined;
+    const raw = data.ids ?? data.id ?? detail.ids ?? detail.id ?? pathId;
+    const ids = (Array.isArray(raw) ? raw : [raw]).filter(Boolean).map(String);
+    if (detail.cmd === 'removeDoc') {
+      removeDocsFromMaps(ids);
+    } else {
+      // A restore can announce the same document ID before the SQL lag window expires.
+      for (const id of ids) recentlyRemovedDocIds.delete(id);
+    }
+  }
+
+  // One flush per burst lets the kernel index both new documents and their attributes.
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => void reloadNotes(true), 250);
+}
+
+onMounted(() => {
+  updateToday();
+  document.addEventListener('visibilitychange', updateToday);
+  document.addEventListener('click', onDocumentClick, true);
+  mainEventBus?.on('ws-main', wsMainHandler);
+});
+
+onBeforeUnmount(() => {
+  ++viewVersion;
+  ++queryVersion;
+  releaseMonthWaiters?.();
+  clearTimeout(rolloverTimer);
+  clearTimeout(refreshTimer);
+  confirmDialogRef.value?.cancel();
+  document.removeEventListener('visibilitychange', updateToday);
+  document.removeEventListener('click', onDocumentClick, true);
+  mainEventBus?.off('ws-main', wsMainHandler);
+});
 </script>
 
 <style scoped lang="less">
@@ -1251,9 +1113,9 @@ loadExistWeeklyNotes();
 }
 </style>
 
-<!-- 全局覆盖 Arco Tabs 内容顶部间距 -->
+<!-- 仅调整日历面板内的 Arco Tabs 内容顶部间距 -->
 <style>
-  .arco-tabs-content {
+  .calendar-panel-root .arco-tabs-content {
     padding-top: 6px !important;
   }
 </style>

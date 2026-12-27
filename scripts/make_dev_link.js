@@ -10,35 +10,23 @@
 import fs from 'fs';
 import { log, error, getSiYuanDir, chooseTarget, getThisPluginName, makeSymbolicLink } from './utils.js';
 
-let targetDir = "C:\\Users\\guang\\test1\\data\\plugins";
+let targetDir = process.env.SIYUAN_PLUGIN_DIR?.trim() || '';
 
 /**
  * 1. Get the parent directory to install the plugin
  */
-log('>>> Try to visit constant "targetDir" in make_dev_link.js...');
 if (targetDir === '') {
-    log('>>> Constant "targetDir" is empty, try to get SiYuan directory automatically....');
-    let res = await getSiYuanDir();
-
-    if (!res || res.length === 0) {
-        log('>>> Can not get SiYuan directory automatically, try to visit environment variable "SIYUAN_PLUGIN_DIR"....');
-        let env = process.env?.SIYUAN_PLUGIN_DIR;
-        if (env) {
-            targetDir = env;
-            log(`\tGot target directory from environment variable "SIYUAN_PLUGIN_DIR": ${targetDir}`);
-        } else {
-            error('\tCan not get SiYuan directory from environment variable "SIYUAN_PLUGIN_DIR", failed!');
-            process.exit(1);
-        }
-    } else {
-        targetDir = await chooseTarget(res);
+    const workspaces = await getSiYuanDir();
+    if (!workspaces?.length) {
+        error('Start SiYuan or set SIYUAN_PLUGIN_DIR to the plugins directory.');
+        process.exit(1);
     }
-
-    log(`>>> Successfully got target directory: ${targetDir}`);
+    targetDir = await chooseTarget(workspaces);
 }
+log(`SiYuan plugin directory: ${targetDir}`);
 if (!fs.existsSync(targetDir)) {
     error(`Failed! Plugin directory not exists: "${targetDir}"`);
-    error('Please set the plugin directory in scripts/make_dev_link.js');
+    error('Please set SIYUAN_PLUGIN_DIR to the plugins directory.');
     process.exit(1);
 }
 
